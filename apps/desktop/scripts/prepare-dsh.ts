@@ -4,7 +4,7 @@ import { resolveMacOSSignatureCacheDirectory } from './macos-signature-cache-dir
 import { packagingStep } from './packaging-step.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join, relative, resolve } from 'node:path'
 import { desktopNodeEnvironment } from '../src/node-environment.ts'
@@ -103,6 +103,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
         NPM_CONFIG_STORE_DIR: STORE_ROOT,
         NPM_CONFIG_USERCONFIG: userConfig,
         ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
+        ...(process.platform === 'darwin' && process.env.DSH_MACOS12_COMPAT === '1' ? { MACOSX_DEPLOYMENT_TARGET: '12.0' } : {}),
         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
         XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
         XDG_CONFIG_HOME: config,
@@ -183,17 +184,42 @@ async function main(): Promise<void> {
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:cua-animator',
         async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
     }
+    const findFilesEndingWith = (rootDir: string, suffix: string): string[] => {
+      const matches: string[] = []
+      const walk = (dir: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) {
+            walk(full)
+          } else if (entry.isFile() && full.replaceAll('\\', '/').endsWith(suffix)) {
+            matches.push(full)
+          }
+        }
+      }
+      if (existsSync(rootDir)) walk(rootDir)
+      return matches
+    }
     if (target.platform === 'darwin' && target.arch === 'x64' && process.env.DSH_MACOS12_REQUIRE_BUILTIN_PATH) {
       const sourceAddon = resolve(process.env.DSH_MACOS12_REQUIRE_BUILTIN_PATH)
-      const destinationAddon = join(DSH_OUTPUT_ROOT, 'node_modules/node-addon-require-builtin-darwin-x64/prebuilt/darwin-x64-napi-v9.node')
       if (!existsSync(sourceAddon)) throw new Error(`desktop runtime: DSH_MACOS12_REQUIRE_BUILTIN_PATH not found: ${sourceAddon}`)
-      if (!existsSync(destinationAddon)) throw new Error(`desktop runtime: expected require-builtin addon at ${destinationAddon}`)
-      copyFileSync(sourceAddon, destinationAddon)
-      console.log(`desktop runtime: installed macOS 12 compatible require-builtin addon -> ${destinationAddon}`)
+      const destinations = findFilesEndingWith(
+        join(DSH_OUTPUT_ROOT, 'node_modules'),
+        '/node-addon-require-builtin-darwin-x64/prebuilt/darwin-x64-napi-v9.node',
+      )
+      if (destinations.length === 0) {
+        throw new Error(`desktop runtime: expected require-builtin addon under ${join(DSH_OUTPUT_ROOT, 'node_modules')}`)
+      }
+      for (const destinationAddon of destinations) {
+        copyFileSync(sourceAddon, destinationAddon)
+        console.log(`desktop runtime: installed macOS 12 compatible require-builtin addon -> ${destinationAddon}`)
+      }
     }
     if (process.platform === 'darwin' && target.platform === 'darwin' && target.arch === 'x64' && process.env.DSH_MACOS12_COMPAT === '1') {
-      const sherpaAddon = join(DSH_OUTPUT_ROOT, 'node_modules/sherpa-onnx-darwin-x64/sherpa-onnx.node')
-      if (existsSync(sherpaAddon)) {
+      const sherpaAddons = findFilesEndingWith(
+        join(DSH_OUTPUT_ROOT, 'node_modules'),
+        '/sherpa-onnx-darwin-x64/sherpa-onnx.node',
+      )
+      for (const sherpaAddon of sherpaAddons) {
         const libs = execFileSync('/usr/bin/otool', ['-L', sherpaAddon], { encoding: 'utf8' })
         const unexpected = libs.split('\n').slice(1).map(l => l.trim().split(' ')[0]).filter((dep): dep is string => Boolean(dep)).filter(dep => (
           !dep.startsWith('/usr/lib/libSystem.')
@@ -207,7 +233,7 @@ async function main(): Promise<void> {
           copyFileSync(stamped, sherpaAddon)
           rmSync(stamped, { force: true })
           execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', sherpaAddon], { stdio: 'inherit' })
-          console.log('desktop runtime: updated sherpa-onnx.node Mach-O minos -> 12.0')
+          console.log(`desktop runtime: updated sherpa-onnx.node Mach-O minos -> 12.0 (${sherpaAddon})`)
         }
       }
     }

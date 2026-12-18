@@ -69,7 +69,7 @@ try {
   const headersDir = join(scratch, 'headers')
   mkdirSync(headersDir, { recursive: true })
   writeFileSync(join(headersDir, 'package.json'), '{"name":"narb-headers","private":true}\n')
-  execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', 'node-addon-api@8.7.0'], {
+  execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', 'node-addon-api@8.9.2'], {
     cwd: headersDir,
     stdio: 'inherit',
   })
