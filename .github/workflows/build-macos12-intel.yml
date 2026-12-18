@@ -49,7 +49,7 @@ jobs:
           echo "==> Running CuaNative Swift tests (macOS 12 target)..."
           swift test --package-path packages/computer-use/cua-macos/native
           echo "==> Running CuaAnimator Swift tests (macOS 12 target)..."
-          swift test --package-path packages/computer-use/cua-animations/native
+          swift test --package-path packages/computer-use/cua-animations/native --no-parallel
 
       - name: Build macOS 12 compatible Computer Use helper app (dsh-cua-native + dsh-app-cast-helper)
         run: |

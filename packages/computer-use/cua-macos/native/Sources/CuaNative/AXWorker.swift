@@ -5,10 +5,12 @@ import ApplicationServices
 
 final class NativeSerialExecutor: SerialExecutor {
     private let queue = DispatchQueue(label: "dsh.cua.ax")
-    func enqueue(_ job: consuming ExecutorJob) {
-        let unowned = UnownedJob(job)
+    func enqueue(_ job: UnownedJob) {
         let executor = asUnownedSerialExecutor()
-        queue.async { unowned.runSynchronously(on: executor) }
+        queue.async { job.runSynchronously(on: executor) }
+    }
+    func asUnownedSerialExecutor() -> UnownedSerialExecutor {
+        UnownedSerialExecutor(ordinary: self)
     }
     func checkIsolated() { dispatchPrecondition(condition: .onQueue(queue)) }
 }
@@ -245,7 +247,8 @@ actor AXWorker {
 
     /// What an operation resolved before it acts: where it acts in its window, the window whose bounds place the
     /// events it posts when that differs from the window of its position, and the step that acts.
-    private struct ResolvedOperation {
+    /// Created and consumed exclusively on `AXWorker`'s serial executor inside `execute`.
+    private struct ResolvedOperation: @unchecked Sendable {
         var pointer: PointerSource = .none
         var route: WindowRoute?
         let perform: () async throws -> DriverOutcome
