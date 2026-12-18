@@ -224,17 +224,19 @@ async function main(): Promise<void> {
         const unexpected = libs.split('\n').slice(1).map(l => l.trim().split(' ')[0]).filter((dep): dep is string => Boolean(dep)).filter(dep => (
           !dep.startsWith('/usr/lib/libSystem.')
           && !dep.startsWith('/usr/lib/libc++.')
+          && !dep.startsWith('@rpath/sherpa-onnx.node')
           && !dep.startsWith('@rpath/libsherpa-onnx')
           && !dep.startsWith('@rpath/libonnxruntime')
         ))
-        if (unexpected.length === 0) {
-          const stamped = `${sherpaAddon}.macos12`
-          execFileSync('/usr/bin/vtool', ['-set-build-version', 'macos', '12.0', '15.0', '-replace', '-output', stamped, sherpaAddon], { stdio: 'inherit' })
-          copyFileSync(stamped, sherpaAddon)
-          rmSync(stamped, { force: true })
-          execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', sherpaAddon], { stdio: 'inherit' })
-          console.log(`desktop runtime: updated sherpa-onnx.node Mach-O minos -> 12.0 (${sherpaAddon})`)
+        if (unexpected.length > 0) {
+          throw new Error(`desktop runtime: unexpected dylib dependencies in sherpa-onnx.node (${unexpected.join(', ')})`)
         }
+        const stamped = `${sherpaAddon}.macos12`
+        execFileSync('/usr/bin/vtool', ['-set-build-version', 'macos', '12.0', '15.0', '-replace', '-output', stamped, sherpaAddon], { stdio: 'inherit' })
+        copyFileSync(stamped, sherpaAddon)
+        rmSync(stamped, { force: true })
+        execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', sherpaAddon], { stdio: 'inherit' })
+        console.log(`desktop runtime: updated sherpa-onnx.node Mach-O minos -> 12.0 (${sherpaAddon})`)
       }
     }
     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {

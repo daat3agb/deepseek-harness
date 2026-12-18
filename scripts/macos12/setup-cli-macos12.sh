@@ -44,6 +44,16 @@ else
   echo "Download darwin-x64-napi-v9.node from GitHub Actions artifacts and re-run with DSH_MACOS12_REQUIRE_BUILTIN_PATH=/path/to/darwin-x64-napi-v9.node" >&2
 fi
 
+if command -v vtool >/dev/null 2>&1; then
+  while IFS= read -r SHERPA_NODE; do
+    [[ -n "$SHERPA_NODE" ]] || continue
+    echo "==> Updating sherpa-onnx.node Mach-O minos -> 12.0 ($SHERPA_NODE)..."
+    vtool -set-build-version macos 12.0 15.0 -replace -output "${SHERPA_NODE}.macos12" "$SHERPA_NODE"
+    mv "${SHERPA_NODE}.macos12" "$SHERPA_NODE"
+    codesign --force --sign - "$SHERPA_NODE"
+  done < <(find node_modules -path "*sherpa-onnx-darwin-x64/sherpa-onnx.node")
+fi
+
 echo "==> Building DeepSeek Harness (using low-memory tsrs compiler)..."
 DSH_TYPESCRIPT_COMPILER=tsrs pnpm run build
 

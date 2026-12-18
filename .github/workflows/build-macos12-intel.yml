@@ -18,7 +18,7 @@ jobs:
   build-macos12-x64:
     name: Build & Verify DeepSeek Harness (macOS 12 Intel x64)
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       DSH_TYPESCRIPT_COMPILER: tsrs
       DSH_MACOS12_COMPAT: '1'
@@ -118,7 +118,8 @@ jobs:
           cp "$ART_DIR"/*-mac-x64-unsigned.dmg "$OUT_DIR/"
           cp "$ART_DIR"/*-mac-x64-unsigned.zip "$OUT_DIR/"
           cp "${RUNNER_TEMP}/darwin-x64-napi-v9.node" "$OUT_DIR/node-addon-require-builtin-darwin-x64-napi-v9-macos12.node"
-          (cd "$OUT_DIR" && shasum -a 256 * > SHA256SUMS.txt)
+          (cd "$OUT_DIR" && shasum -a 256 * > "${RUNNER_TEMP}/SHA256SUMS.txt")
+          mv "${RUNNER_TEMP}/SHA256SUMS.txt" "$OUT_DIR/SHA256SUMS.txt"
           cat "$OUT_DIR/SHA256SUMS.txt"
           VERSION=$(node -p "require('./package.json').version")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"

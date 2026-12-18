@@ -138,6 +138,11 @@ def main() -> int:
             slices = inspect_macho(p)
             if not slices:
                 continue
+            if "/prebuilds/darwin-arm64/" in rel:
+                sibling_x64 = root / rel.replace("/prebuilds/darwin-arm64/", "/prebuilds/darwin-x64/")
+                if sibling_x64.is_file():
+                    print(f"SKIP   {rel}: unused arm64 prebuild (darwin-x64 sibling present)")
+                    continue
             macho_checked += 1
             x64_slices = [ver for cpu, ver in slices if cpu == CPU_TYPE_X86_64]
             if not x64_slices:
