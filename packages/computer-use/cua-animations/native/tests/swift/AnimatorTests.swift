@@ -8,7 +8,10 @@ import Testing
         #expect(connection == 17)
         #expect(window == 42)
         #expect(key as String == "IgnoreForScreencaptureWindowSelection")
-        #expect(value === kCFBooleanTrue)
+        // Avoid Swift 6.2 SILGen crash in #expect binary-op thunk for (CFTypeRef, CFBoolean!).
+        let expected: AnyObject? = kCFBooleanTrue
+        let isTrue = value === expected
+        #expect(isTrue)
         return 0
     }
     #expect(exclusion.apply(to: 42, connection: 17) == nil)
