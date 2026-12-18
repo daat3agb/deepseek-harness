@@ -105,8 +105,8 @@ private final class Desktop: StripExpansionDesktop {
 private func expand(_ desktop: Desktop, cancellation: CancellationLatch = CancellationLatch(), locked: Bool = false) async -> String? {
     desktop.cancellation = cancellation
     return await code {
-        try await StripExpansion(desktop: desktop, animation: .milliseconds(50)).run(
-            target: desktop.target, original: desktop.original, deadline: .now + .milliseconds(800),
+        try await StripExpansion(desktop: desktop, animation: .milliseconds(120)).run(
+            target: desktop.target, original: desktop.original, deadline: .now + .milliseconds(2000),
             cancellation: cancellation, sessionState: { locked })
     }
 }
