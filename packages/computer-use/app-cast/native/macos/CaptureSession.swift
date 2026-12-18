@@ -413,13 +413,29 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
     }
 
+    private func currentWindowSize(_ info: [SCStreamFrameInfo: Any]) -> CGSize? {
+        if #available(macOS 13.1, *) {
+            if let rectValue = info[.screenRect] as? [String: Any],
+               let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary),
+               rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0 {
+                return rect.size
+            }
+            return nil
+        }
+        guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, selected.window.windowID) as? [[String: Any]],
+              let boundsValue = rows.first?[kCGWindowBounds as String] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: boundsValue as CFDictionary),
+              rect.width.isFinite, rect.height.isFinite, rect.width > 0, rect.height > 0 else {
+            return nil
+        }
+        return rect.size
+    }
+
     private func updateWindowSize(_ info: [SCStreamFrameInfo: Any]) {
-        guard let rectValue = info[.screenRect] as? [String: Any],
-              let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary), rect.width.isFinite, rect.height.isFinite,
-              rect.width > 0, rect.height > 0 else { return }
+        guard let size = currentWindowSize(info) else { return }
         let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? pixelScale
-        guard rect.size != windowSize || scale != pixelScale else { return }
-        windowSize = rect.size
+        guard size != windowSize || scale != pixelScale else { return }
+        windowSize = size
         pixelScale = max(1, scale)
         needsResize = true
         scheduleResize()

@@ -75,6 +75,7 @@ jobs:
 
       - name: Build macOS 12 compatible Computer Use helper app (dsh-cua-native + dsh-app-cast-helper)
         run: |
+          set -o pipefail
           HELPER_EXE=$(xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
             --arch x86_64 \
             --variant release \
