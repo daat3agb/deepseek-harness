@@ -34,7 +34,7 @@ struct PointerTarget: Sendable {
     /// answer, until that instant at the latest. The request gives up its turn among the helper's operations for that
     /// wait and takes a turn again before the call returns; the call throws when the request is cancelled or is
     /// refused a turn. Present for a request that asked for its frame.
-    typealias Send = @Sendable (PointerTarget?, ContinuousClock.Instant?) async throws -> Void
+    typealias Send = @Sendable (PointerTarget?, MonotonicClock.Instant?) async throws -> Void
 
     /// Runs the wait for the client's answer without the request's turn among the helper's operations, and takes a
     /// turn again before it returns. Throws when the request is cancelled or is refused a turn.
@@ -43,13 +43,13 @@ struct PointerTarget: Sendable {
     private var answer: AsyncStream<Void>.Continuation?
 
     /// The longest that a request waits for the client's answer to its `prepare` frame.
-    nonisolated static let maxWait = Duration.seconds(2)
+    nonisolated static let maxWait = MonotonicDuration.seconds(2)
 
     /// The instant until which a request may wait for the client's answer: `maxWait` after `now`, or earlier when the
     /// request would otherwise pass the instant one second before its deadline, less the time that `gesture` itself
     /// takes.
-    nonisolated static func waitDeadline(_ deadline: ContinuousClock.Instant, for gesture: PointerGesture,
-                                         from now: ContinuousClock.Instant) -> ContinuousClock.Instant {
+    nonisolated static func waitDeadline(_ deadline: MonotonicClock.Instant, for gesture: PointerGesture,
+                                         from now: MonotonicClock.Instant) -> MonotonicClock.Instant {
         min(deadline.advanced(by: .milliseconds(-1000 - gesture.milliseconds)), now.advanced(by: maxWait))
     }
 
@@ -67,8 +67,8 @@ struct PointerTarget: Sendable {
     /// refuses an operation whose request was cancelled or whose window changed, and `resolve` runs again and makes
     /// every check again. `perform` acts on the operation resolved last.
     static func execute<Operation, Outcome>(
-        sendPrepare: Send?, deadline: ContinuousClock.Instant,
-        now: () -> ContinuousClock.Instant = { .now }, isolation: isolated (any Actor)? = #isolation,
+        sendPrepare: Send?, deadline: MonotonicClock.Instant,
+        now: () -> MonotonicClock.Instant = { .now }, isolation: isolated (any Actor)? = #isolation,
         resolve: () async throws -> Operation, target: (Operation) throws -> PointerTarget?,
         verify: (Operation) throws -> Void, perform: (Operation) async throws -> Outcome
     ) async throws -> Outcome {
@@ -99,13 +99,13 @@ struct PointerTarget: Sendable {
 
     /// Calls `send`, then returns when the client answers `dispatch`, when `latest` passes, or when the request's
     /// task is cancelled.
-    func wait(until latest: ContinuousClock.Instant, send: () -> Void) async {
+    func wait(until latest: MonotonicClock.Instant, send: () -> Void) async {
         let (answers, answer) = AsyncStream<Void>.makeStream()
         self.answer = answer
         defer { self.answer = nil }
         send()
         let expiry = Task {
-            try? await Task.sleep(until: latest, clock: .continuous)
+            try? await monotonicSleep(until: latest)
             answer.finish()
         }
         defer { expiry.cancel() }

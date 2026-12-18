@@ -223,7 +223,7 @@ private func code(_ body: () async throws -> Void) async -> String? {
 }
 
 @Test func activationSettlesAfterAQuietAnimationAndLongerAfterASpaceSwitch() {
-    let start = ContinuousClock.now
+    let start = MonotonicClock.now
     func sample(_ pid: Int32?, space: UInt64 = 1) -> ActivationSettlement.Sample {
         .init(frontPID: pid, frontWindowID: 7, spaces: ["display": space])
     }

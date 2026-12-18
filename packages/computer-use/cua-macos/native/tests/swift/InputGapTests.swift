@@ -10,8 +10,8 @@ import Testing
     let intervalMs = method == "activate" ? 1000 : 500
     let maxRetries = method == "click" ? 2 : 4
     let quietAge = Double(intervalMs) / 1000
-    var tick = ContinuousClock.now
-    var waits: [Duration] = []
+    var tick = MonotonicClock.now
+    var waits: [MonotonicDuration] = []
     var samples = 0, dispatches = 0
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { scope in
         #expect(scope == (method == "click" ? .all : .keyboard))
@@ -27,7 +27,7 @@ import Testing
         #expect(quietAt <= maxRetries)
     } catch let error as NativeFailure { #expect(quietAt > maxRetries && error.code == "USER_ACTIVE") }
     let retries = min(quietAt, maxRetries)
-    #expect(waits == Array(repeating: Duration.milliseconds(intervalMs), count: retries))
+    #expect(waits == Array(repeating: MonotonicDuration.milliseconds(intervalMs), count: retries))
     #expect(samples == retries + 1 && dispatches == (quietAt <= maxRetries ? 1 : 0))
 }
 
@@ -42,8 +42,8 @@ import Testing
         ("activate", .all, [150, 100]),
         ("drag", .keyboard, [200, 100]),
     ] {
-        var tick = ContinuousClock.now
-        var waits: [Duration] = []
+        var tick = MonotonicClock.now
+        var waits: [MonotonicDuration] = []
         let desktop = DesktopInputActivity(configuration: configuration, sample: { scope in
             #expect(scope == expectedEvents)
             return 0
@@ -60,13 +60,13 @@ import Testing
             let input = expectedEvents == .all ? "user input" : "keyboard activity"
             #expect(error.message == "Recent \(input) on this Mac. \(method) was not performed.")
         }
-        #expect(waits == intervals.map { Duration.milliseconds($0) })
+        #expect(waits == intervals.map { MonotonicDuration.milliseconds($0) })
     }
 }
 
 @Test @MainActor func timeInTheDesktopQueueConsumesTheWindowWaitBudget() async throws {
-    var tick = ContinuousClock.now
-    var waits: [Duration] = []
+    var tick = MonotonicClock.now
+    var waits: [MonotonicDuration] = []
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),
         sample: { _ in 0 }, now: { tick },
         backoff: { delay in waits.append(delay); tick += delay })
@@ -154,7 +154,7 @@ import Testing
     lastEvent = now
     #expect(shared.idleTime(.all) == 0)
     #expect(shared.idleTime(.keyboard) == now - keyTime)
-    var tick = ContinuousClock.now
+    var tick = MonotonicClock.now
     let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.idleTime,
                                       now: { tick }, backoff: { tick += $0 })
     await #expect(throws: NativeFailure.self) {
@@ -183,7 +183,7 @@ import Testing
 @Test(arguments: [0, 250, 500, 750]) @MainActor
 func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int) async throws {
     var time = 10.0
-    var tick = ContinuousClock.now
+    var tick = MonotonicClock.now
     var lastUserInput = time
     var waits = 0
     let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time - lastUserInput }, deliver: { _ in })
@@ -214,7 +214,7 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
 
 @Test @MainActor func aMouseMovementDuringAnAdmittedDragOnlyAffectsTheNextOperation() async throws {
     var lastInputAge = 10.0
-    var tick = ContinuousClock.now
+    var tick = MonotonicClock.now
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),
         sample: { _ in lastInputAge }, now: { tick }, backoff: { tick += $0 })
     func event(_ type: CGEventType, at x: Int) throws -> CGEvent {
@@ -253,13 +253,13 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
         try await scheduler.perform(cancellation: cancellation) {
             entered.continuation.yield(())
             entered.continuation.finish()
-            try await Task.sleep(for: .seconds(2))
+            try await monotonicSleep(for: .seconds(2))
             return .null
         }
     }
     defer { owner.cancel() }
     for await _ in entered.stream { break }
-    for deadline in [ContinuousClock.now - .milliseconds(1), .now + .milliseconds(30)] {
+    for deadline in [MonotonicClock.now - .milliseconds(1), .now + .milliseconds(30)] {
         do {
             _ = try await scheduler.perform(cancellation: cancellation, queueDeadline: deadline) {
                 Issue.record("An expired request reached desktop dispatch")
@@ -299,9 +299,9 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
 }
 
 @Test(arguments: [false, true]) @MainActor func userInputDuringTheWaitDelaysTheRequestOrRefusesIt(_ quietAgain: Bool) async throws {
-    var tick = ContinuousClock.now
+    var tick = MonotonicClock.now
     var active = false
-    var waits: [Duration] = []
+    var waits: [MonotonicDuration] = []
     let scheduler = RequestScheduler(), cancellation = CancellationLatch()
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in active ? 0 : 10 },
                                        now: { tick }, backoff: { duration in
@@ -363,7 +363,7 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
 }
 
 @Test(arguments: [false, true]) @MainActor func overdueRetryCannotDispatchUsingAQuietGapThatStartedAfterTheBudget(_ finalTick: Bool) async throws {
-    var tick = ContinuousClock.now
+    var tick = MonotonicClock.now
     var age = 0.0
     var waits = 0, dispatched = 0
     let gap = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),

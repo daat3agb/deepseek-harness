@@ -52,8 +52,9 @@
       ]
     },
     "mac-x64": {
+      "nodeVersion": "22.24.0",
       "nodeArchive": "darwin-x64.tar.gz",
-      "nodeSha256": "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7",
+      "nodeSha256": "c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741",
       "pythonTarget": "x86_64-apple-darwin",
       "pythonSha256": "65b195c9cedc1fef6767f044f9822069adbd1bd9204d424ece4628776fdc04bb",
       "wheels": [

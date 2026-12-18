@@ -1,0 +1,147 @@
+name: Build macOS 12 Intel (Monterey x64)
+
+on:
+  push:
+    branches:
+      - macos-12-intel
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish artifacts as a GitHub pre-release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos12-x64:
+    name: Build & Verify DeepSeek Harness (macOS 12 Intel x64)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      DSH_TYPESCRIPT_COMPILER: tsrs
+      DSH_MACOS12_COMPAT: '1'
+      DSH_MACOS12_INCLUDE_ZIP: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup Node.js 22 LTS (macOS 12 compatible)
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22.24.0'
+
+      - name: Install pnpm 11.28.5 via npm (darwin-x64 compatible)
+        run: |
+          npm install -g pnpm@11.28.5
+          node -v
+          pnpm -v
+          uname -m
+          xcodebuild -version
+          swift --version
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test Swift Computer Use helpers targeting macOS 12
+        run: |
+          echo "==> Running CuaNative Swift tests (macOS 12 target)..."
+          swift test --package-path packages/computer-use/cua-macos/native
+          echo "==> Running CuaAnimator Swift tests (macOS 12 target)..."
+          swift test --package-path packages/computer-use/cua-animations/native
+
+      - name: Build macOS 12 compatible Computer Use helper app (dsh-cua-native + dsh-app-cast-helper)
+        run: |
+          xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
+            --arch x86_64 \
+            --variant release \
+            --identity -
+
+      - name: Rebuild node-addon-require-builtin-darwin-x64 for macOS 11+ & Electron 43.x
+        run: |
+          ELECTRON_BIN="apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+          pnpm exec tsx scripts/macos12/rebuild-require-builtin.ts \
+            --out "${RUNNER_TEMP}/darwin-x64-napi-v9.node" \
+            --electron "$ELECTRON_BIN"
+          # Also patch workspace node_modules so local CLI smoke tests use the macOS 12 addon.
+          find node_modules -path "*node-addon-require-builtin-darwin-x64/prebuilt/darwin-x64-napi-v9.node" \
+            -exec cp "${RUNNER_TEMP}/darwin-x64-napi-v9.node" {} \;
+
+      - name: Package DeepSeek Harness Desktop (macOS 12 Intel x64 unsigned DMG + ZIP)
+        env:
+          DSH_MACOS12_REQUIRE_BUILTIN_PATH: ${{ runner.temp }}/darwin-x64-napi-v9.node
+        run: |
+          pnpm run package:desktop:mac:x64:unsigned
+
+      - name: Audit packaged DeepSeek Harness.app for macOS 12.7.6 x86_64 compatibility
+        run: |
+          APP_PATH="apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts/mac/DeepSeek Harness.app"
+          python3 scripts/macos12/audit-macos12-bundle.py "$APP_PATH" --max-macos 12.7.6
+
+      - name: Smoke-test CLI (dsh) on Node.js 22 LTS
+        run: |
+          pnpm dsh --version
+          pnpm dsh web --help
+
+      - name: Collect release artifacts
+        id: collect
+        run: |
+          OUT_DIR="${RUNNER_TEMP}/macos12-release"
+          mkdir -p "$OUT_DIR"
+          ART_DIR="apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts"
+          ls -la "$ART_DIR"
+          cp "$ART_DIR"/*-mac-x64-unsigned.dmg "$OUT_DIR/"
+          cp "$ART_DIR"/*-mac-x64-unsigned.zip "$OUT_DIR/"
+          cp "${RUNNER_TEMP}/darwin-x64-napi-v9.node" "$OUT_DIR/node-addon-require-builtin-darwin-x64-napi-v9-macos12.node"
+          (cd "$OUT_DIR" && shasum -a 256 * > SHA256SUMS.txt)
+          cat "$OUT_DIR/SHA256SUMS.txt"
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "out_dir=${OUT_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload macOS 12 Intel build artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: deepseek-harness-macos12-intel-${{ steps.collect.outputs.version }}
+          path: ${{ steps.collect.outputs.out_dir }}/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Pre-release
+        if: ${{ github.event_name == 'push' || inputs.create_release == true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.collect.outputs.version }}-macos12-intel"
+          TITLE="DeepSeek Harness v${{ steps.collect.outputs.version }} (macOS 12 Monterey Intel x64)"
+          OUT_DIR="${{ steps.collect.outputs.out_dir }}"
+          NOTES=$(cat <<'EOF'
+          ## DeepSeek Harness — macOS 12 Monterey (Intel x86_64) Compatible Build
+
+          Adapted from upstream `deepseek-ai/deepseek-harness` for Intel Macs running **macOS Monterey 12.7.6**:
+
+          - **Electron 43.10.1** (Chromium 150 + embedded Node 24.24.0; Electron 44 dropped macOS 12)
+          - **Node.js 22.24.0 LTS** bundled in `primary-runtime` & supported for local CLI/Web (`MACOSX_DEPLOYMENT_TARGET=11.0`)
+          - **Computer Use native helpers (`cua-macos`, `app-cast`, `cua-animations`)** ported to macOS 12.3+ (monotonic clock polyfill, `CGWindowListCreateImage` screenshot fallback on macOS 12/13, RunLoop timer fallback for `CADisplayLink`)
+          - **`node-addon-require-builtin-darwin-x64`** rebuilt with `-mmacosx-version-min=11.0` and Electron 43.x fingerprint support
+          - Verified with automated Mach-O `minos <= 12.7.6` and `Info.plist` `LSMinimumSystemVersion <= 12.7.6` bundle audit
+
+          ### First-Launch Note (Unsigned / Ad-hoc Signed Build)
+          Because this community build is ad-hoc signed without a paid Apple Developer ID notarization certificate, run the following command in Terminal once after dragging `DeepSeek Harness.app` into `/Applications`:
+          ```sh
+          xattr -cr "/Applications/DeepSeek Harness.app"
+          ```
+          See `MACOS12_COMPAT.md` in the repository for full Desktop and CLI/Web instructions.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT_DIR"/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" "$OUT_DIR"/* \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi

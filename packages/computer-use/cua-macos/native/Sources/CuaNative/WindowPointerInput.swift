@@ -189,7 +189,7 @@ final class WindowPointerInput {
         }
         try checkCancellation()
         post(move)
-        try await Task.sleep(for: .milliseconds(button == "left" ? 15 : 12))
+        try await monotonicSleep(for: .milliseconds(button == "left" ? 15 : 12))
         for (index, pair) in pairs.enumerated() {
             if useSystemInput { try await Self.validateSystemPress(route, at: screen) }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
@@ -197,7 +197,7 @@ final class WindowPointerInput {
                                         post(pair.down)
                                         if index == 0, let pointerDown { DispatchQueue.main.async(execute: pointerDown) }
                                     }, up: { post(pair.up) })
-            if index + 1 < pairs.count { try await Task.sleep(for: .milliseconds(80)) }
+            if index + 1 < pairs.count { try await monotonicSleep(for: .milliseconds(80)) }
         }
         try checkCancellation()
     }
@@ -328,29 +328,29 @@ final class WindowPointerInput {
         var release = initialRelease
         var failure: (any Error)?
         do {
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
             for step in path {
                 try await validate(step.movement.type, step.movement.location)
                 post(step.movement)
                 release = step.release
-                try await Task.sleep(for: .seconds(interval))
+                try await monotonicSleep(for: .seconds(interval))
             }
-            try await Task.sleep(for: .milliseconds(50))
+            try await monotonicSleep(for: .milliseconds(50))
             try await validate(release.type, release.location)
         } catch { failure = error }
         post(release)
         // The next input request must allow time for release processing even when this request was cancelled.
-        try await Task { try await Task.sleep(for: .milliseconds(100)) }.value
+        try await Task { try await monotonicSleep(for: .milliseconds(100)) }.value
         if let failure { throw failure }
     }
 
     /// Every posted down is paired with exactly one up, including cancellation during the wait.
-    static func postPair(downInterval: Duration, checkCancellation: () throws -> Void,
+    static func postPair(downInterval: MonotonicDuration, checkCancellation: () throws -> Void,
                          down: () -> Void, up: () -> Void, isolation: isolated (any Actor)? = #isolation) async throws {
         try checkCancellation()
         down()
         defer { up() }
-        try await Task.sleep(for: downInterval)
+        try await monotonicSleep(for: downInterval)
         try checkCancellation()
     }
 

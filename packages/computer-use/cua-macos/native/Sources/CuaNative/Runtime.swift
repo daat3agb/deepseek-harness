@@ -27,7 +27,7 @@ final class CancellationLatch: @unchecked Sendable {
         if Self.ignoringCancellation {
             await pauseIgnoringCancellation(milliseconds: milliseconds)
         } else {
-            do { try await Task.sleep(for: .milliseconds(milliseconds)) }
+            do { try await monotonicSleep(for: .milliseconds(milliseconds)) }
             catch is CancellationError { try check() }
         }
     }

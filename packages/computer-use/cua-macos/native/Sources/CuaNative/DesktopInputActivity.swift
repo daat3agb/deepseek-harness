@@ -66,12 +66,12 @@ final class SystemInputEvents: @unchecked Sendable {
 @MainActor final class DesktopInputActivity {
     private let configuration: HelperConfiguration
     private let sample: @MainActor (SystemInputEvents.Scope) -> Double?
-    private let now: () -> ContinuousClock.Instant
-    private let backoff: (Duration) async throws -> Void
+    private let now: () -> MonotonicClock.Instant
+    private let backoff: (MonotonicDuration) async throws -> Void
 
     init(configuration: HelperConfiguration, sample: @escaping @MainActor (SystemInputEvents.Scope) -> Double?,
-         now: @escaping () -> ContinuousClock.Instant = { .now },
-         backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+         now: @escaping () -> MonotonicClock.Instant = { .now },
+         backoff: @escaping (MonotonicDuration) async throws -> Void = { try await monotonicSleep(for: $0) }) {
         self.configuration = configuration
         self.sample = sample
         self.now = now
@@ -80,7 +80,7 @@ final class SystemInputEvents: @unchecked Sendable {
 
     enum Protection { case background, window, system }
     enum Gap { case success(JSONValue), failed }
-    typealias Submit = (_ queueDeadline: ContinuousClock.Instant?, _ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue
+    typealias Submit = (_ queueDeadline: MonotonicClock.Instant?, _ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue
 
     static func protection(_ method: String, params: RequestParameters) -> Protection {
         if method == "activate" || method == "show" { return .window }

@@ -160,10 +160,10 @@ final class AXAccess {
         guard let value = try attribute(element, name) else { return nil }
         return try elementValue(value, name)
     }
-    func hoverElement(at point: WindowPoint, in route: WindowRoute, deadline: ContinuousClock.Instant,
+    func hoverElement(at point: WindowPoint, in route: WindowRoute, deadline: MonotonicClock.Instant,
                       isolation: isolated (any Actor)? = #isolation) async throws -> AXUIElement? {
         let app = AXUIElementCreateApplication(route.owner.pid)
-        let limit = min(deadline, ContinuousClock.now + .seconds(Double(timeout)))
+        let limit = min(deadline, MonotonicClock.now + .seconds(Double(timeout)))
         var hit: AXUIElement?
         let error = try await AXHover.hitTest(until: limit, pause: cancellation.pause) { remaining in
             try cancellation.check()
@@ -201,7 +201,7 @@ final class AXAccess {
                               read: () throws -> [AXUIElement]) throws -> AXObservedChildren {
         try AXObservedChildren.observing(read) {
             if let cached { return cached }
-            let start = ContinuousClock.now
+            let start = MonotonicClock.now
             defer { budget.time -= start.duration(to: .now) }
             let result = try recoverChildren(parent, limit: budget.limit, requests: &budget.requests, deadline: start + budget.time)
             onRecovery(result)
@@ -211,9 +211,9 @@ final class AXAccess {
     private func readChildren(_ parent: AXUIElement, budget: inout AXChildRecoveryBudget) throws -> AXObservedChildren {
         try readChildren(parent, budget: &budget) { try children(parent) }
     }
-    private func recoverChildren(_ element: AXUIElement, limit: Int, requests: inout Int, deadline: ContinuousClock.Instant) throws -> AXObservedChildren {
+    private func recoverChildren(_ element: AXUIElement, limit: Int, requests: inout Int, deadline: MonotonicClock.Instant) throws -> AXObservedChildren {
         try cancellation.check()
-        guard requests > 0, ContinuousClock.now < deadline else { return .unavailable }
+        guard requests > 0, MonotonicClock.now < deadline else { return .unavailable }
         requests -= 1
         try prepare(element)
         var count = 0
@@ -221,7 +221,7 @@ final class AXAccess {
         guard let childCount = try recoveryChildCount(count, error: error) else { return .unavailable }
         return try AXObservedChildren.readRanges(count: childCount, limit: limit, requests: &requests) { range in
             try cancellation.check()
-            guard ContinuousClock.now < deadline else { return .positionsUnknown }
+            guard MonotonicClock.now < deadline else { return .positionsUnknown }
             var values: CFArray?
             let error = AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString,
                                                        range.lowerBound, range.count, &values)

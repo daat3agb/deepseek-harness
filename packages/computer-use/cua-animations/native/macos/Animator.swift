@@ -82,7 +82,7 @@ struct Instruction: Decodable {
             guard let owner = instruction.owner, let window, let pointer = instruction.pointer,
                 let timeout = instruction.timeoutMs, timeout > 0
             else { break }
-            let latest = ContinuousClock.now.advanced(by: .milliseconds(timeout))
+            let latest = MonotonicClock.now.advanced(by: .milliseconds(timeout))
             Task {
                 // The wait ends early only with this task, which nothing cancels.
                 try? await WindowFeedback.shared.point(

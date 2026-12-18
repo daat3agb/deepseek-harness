@@ -13,18 +13,18 @@ struct ActivationSettlement {
     }
 
     let targetPID: Int32
-    let animation: Duration
+    let animation: MonotonicDuration
     private var last: Sample?
-    private var changed: ContinuousClock.Instant
-    private var spaceChanged: ContinuousClock.Instant?
+    private var changed: MonotonicClock.Instant
+    private var spaceChanged: MonotonicClock.Instant?
 
-    init(targetPID: Int32, animation: Duration, start: ContinuousClock.Instant) {
+    init(targetPID: Int32, animation: MonotonicDuration, start: MonotonicClock.Instant) {
         self.targetPID = targetPID
         self.animation = animation
         changed = start
     }
 
-    mutating func settled(after sample: Sample, at now: ContinuousClock.Instant) -> Bool {
+    mutating func settled(after sample: Sample, at now: MonotonicClock.Instant) -> Bool {
         if let last, last != sample {
             changed = now
             if last.spaces != sample.spaces { spaceChanged = now }

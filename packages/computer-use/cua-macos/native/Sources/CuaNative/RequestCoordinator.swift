@@ -125,7 +125,7 @@ struct AXReadDelivery {
         let axTimeout = Double(configuration.axTimeoutSeconds)
         let onFatal = self.onFatal
         let channel = self.channel
-        let requestDeadline = ContinuousClock.now + .seconds(seconds)
+        let requestDeadline = MonotonicClock.now + .seconds(seconds)
         deadline = NativeDeadline(seconds: seconds) {
             trace?.mark("helper.deadline", errorCode: "NATIVE_TIMEOUT")
             control.cancel(NativeFailure(code: "NATIVE_TIMEOUT", message: "Native operation exceeded its deadline"), grace: grace, axTimeout: axTimeout,
@@ -229,7 +229,7 @@ struct AXReadDelivery {
 
     /// Tells the client that the active request is about to act. Given an instant, waits through `outside` for the
     /// client's answer until then.
-    private func sendPrepare(_ target: PointerTarget?, until latest: ContinuousClock.Instant?,
+    private func sendPrepare(_ target: PointerTarget?, until latest: MonotonicClock.Instant?,
                              outside: OperationPrepare.Outside) async throws {
         guard let id = activeRequestID else { return }
         let writer = self.writer
@@ -247,7 +247,7 @@ struct AXReadDelivery {
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
     }
-    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?,
+    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: MonotonicClock.Instant, trace: ScreenshotTrace?,
                          outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         try cancellation.check()
         if request.method == "getHeldInputs" {
@@ -284,7 +284,7 @@ struct AXReadDelivery {
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil,
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: MonotonicClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil,
                           outside: @escaping OperationPrepare.Outside) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
@@ -379,7 +379,7 @@ struct AXReadDelivery {
         }
         return result
     }
-    private func performForeground(_ plan: ForegroundPlan, requestID: String, deadline: ContinuousClock.Instant) async throws -> JSONValue {
+    private func performForeground(_ plan: ForegroundPlan, requestID: String, deadline: MonotonicClock.Instant) async throws -> JSONValue {
         let before = try await worker.foregroundObservation(plan)
         let activationRequested = before.frontPID != plan.identity.pid
         if activationRequested {
@@ -399,9 +399,9 @@ struct AXReadDelivery {
     /// Wait for the front app, its frontmost window and every display's Space to settle, reading WindowServer only.
     /// The wait ends after four animation durations or one animation duration before the request deadline; the reply
     /// then uses the last sample.
-    private func settleActivation(_ plan: ForegroundPlan, deadline: ContinuousClock.Instant) async throws {
-        let animation = Duration.seconds(ApplicationCatalog.animationDuration)
-        let start = ContinuousClock.now
+    private func settleActivation(_ plan: ForegroundPlan, deadline: MonotonicClock.Instant) async throws {
+        let animation = MonotonicDuration.seconds(ApplicationCatalog.animationDuration)
+        let start = MonotonicClock.now
         let bound = min(start + animation * 4, deadline - animation)
         var settlement = ActivationSettlement(targetPID: plan.identity.pid, animation: animation, start: start)
         let spaces = WindowSpaces()
@@ -409,9 +409,9 @@ struct AXReadDelivery {
             try cancellation.check()
             let front = NativePlatform.foregroundAppWindow()
             let sample = ActivationSettlement.Sample(frontPID: front.pid, frontWindowID: front.windowID, spaces: spaces.currentSpaces())
-            let now = ContinuousClock.now
+            let now = MonotonicClock.now
             if settlement.settled(after: sample, at: now) || now >= bound { return }
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
         }
     }
     private func transportFailed(_ failure: NativeFailure) {

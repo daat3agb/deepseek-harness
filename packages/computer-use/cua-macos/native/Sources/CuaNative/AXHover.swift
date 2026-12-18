@@ -5,9 +5,9 @@ final class AXHover {
     private var revealed: (element: AXUIElement, windowID: UInt32)?
 
     /// A WebKit content process can start Accessibility on its first hit test.
-    static func hitTest(until deadline: ContinuousClock.Instant, now: () -> ContinuousClock.Instant = { .now },
+    static func hitTest(until deadline: MonotonicClock.Instant, now: () -> MonotonicClock.Instant = { .now },
                         pause: (Int) async throws -> Void, isolation: isolated (any Actor)? = #isolation,
-                        read: (Duration) throws -> AXError) async throws -> AXError {
+                        read: (MonotonicDuration) throws -> AXError) async throws -> AXError {
         let budget = now().duration(to: deadline)
         guard budget > .zero else { throw NativeFailure(code: "NATIVE_TIMEOUT", message: "Hover hit test exceeded its deadline") }
         var result = try read(budget)

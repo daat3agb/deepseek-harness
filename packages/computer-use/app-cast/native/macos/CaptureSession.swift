@@ -77,8 +77,24 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         self.metalQueue = queue
         self.reportedSize = selected.window.frame.size
         self.windowSize = selected.window.frame.size
-        self.pixelScale = max(1, Double(selected.filter.pointPixelScale))
+        if #available(macOS 14.0, *) {
+            self.pixelScale = max(1, Double(selected.filter.pointPixelScale))
+        } else {
+            self.pixelScale = Self.fallbackPixelScale(for: selected.window.frame)
+        }
         super.init()
+    }
+
+    private static func fallbackPixelScale(for rect: CGRect) -> Double {
+        var displayID: CGDirectDisplayID = CGMainDisplayID()
+        var count: UInt32 = 0
+        if CGGetDisplaysWithRect(rect, 1, &displayID, &count) != .success || count == 0 {
+            displayID = CGMainDisplayID()
+        }
+        if let mode = CGDisplayCopyDisplayMode(displayID), mode.width > 0 {
+            return max(1, Double(mode.pixelWidth) / Double(mode.width))
+        }
+        return 1
     }
 
     func start(tx: String, timeout: UInt32, cancellation: CancellationFlag) async throws {
@@ -133,14 +149,16 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         configuration.width = width
         configuration.height = height
         configuration.scalesToFit = true
-        configuration.preservesAspectRatio = false
-        configuration.ignoreShadowsSingleWindow = true
+        if #available(macOS 14.0, *) {
+            configuration.preservesAspectRatio = false
+            configuration.ignoreShadowsSingleWindow = true
+        }
         if #available(macOS 14.2, *) { configuration.includeChildWindows = includeChildWindows(for: selected.window.windowID) }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
         configuration.showsCursor = false
         configuration.queueDepth = 3
-        configuration.capturesAudio = false
+        if #available(macOS 13.0, *) { configuration.capturesAudio = false }
         return configuration
     }
 

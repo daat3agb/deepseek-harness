@@ -32,7 +32,7 @@ protocol StripExpansionDesktop: AnyObject {
 struct StripExpansion {
     let desktop: any StripExpansionDesktop
     /// Interval for which each settled state must stay unchanged; also bounds the wait for a foreign foreground.
-    let animation: Duration
+    let animation: MonotonicDuration
 
     /// Another application took the foreground; that choice belongs to the user, so focus is not returned.
     private struct ForeignForeground: Error {
@@ -43,7 +43,7 @@ struct StripExpansion {
     /// Focus is returned after a failed or cancelled expansion too, unless another application took the foreground.
     /// - Throws: `BACKGROUND_RESTORE_UNAVAILABLE` when the window does not expand or focus cannot be confirmed returned,
     ///   `NATIVE_CANCELLED` after the focus is returned, and session lock failures before any change.
-    func run(target: FocusTarget, original: FocusTarget, deadline: ContinuousClock.Instant,
+    func run(target: FocusTarget, original: FocusTarget, deadline: MonotonicClock.Instant,
              cancellation: CancellationLatch, sessionState: () -> Bool?,
              isolation: isolated (any Actor)? = #isolation) async throws {
         try cancellation.check()
@@ -54,7 +54,7 @@ struct StripExpansion {
         // A Space switch takes about two animation durations; each phase also waits for one quiet interval.
         let phase = animation * 8
         let expandBy = deadline - phase
-        guard ContinuousClock.now < expandBy else {
+        guard MonotonicClock.now < expandBy else {
             throw NativeFailure(code: "NATIVE_TIMEOUT", message: "The request deadline passed before showing window \(target.windowID).")
         }
         var watch = ForegroundWatch(allowed: [target.pid, original.pid], grace: animation, window: target.windowID)
@@ -89,12 +89,12 @@ struct StripExpansion {
     }
 
     /// The raise directly follows the focus request; a raised window of a background application does not switch Spaces.
-    private func focus(_ window: FocusTarget, until: ContinuousClock.Instant, cancellation: CancellationLatch,
+    private func focus(_ window: FocusTarget, until: MonotonicClock.Instant, cancellation: CancellationLatch,
                        watch: inout ForegroundWatch, isolation: isolated (any Actor)? = #isolation) async throws {
         try desktop.requestFocus(window)
         while try !desktop.raise(window) {
             try cancellation.check()
-            let now = ContinuousClock.now
+            let now = MonotonicClock.now
             try watch.check(desktop.frontPID(), at: now)
             guard now < until else {
                 throw elsewhere("Accessibility did not expose window \(window.windowID) after it became the key window.")
@@ -103,13 +103,13 @@ struct StripExpansion {
         }
     }
 
-    private func expanded(_ target: FocusTarget, until: ContinuousClock.Instant,
+    private func expanded(_ target: FocusTarget, until: MonotonicClock.Instant,
                           cancellation: CancellationLatch, watch: inout ForegroundWatch,
                           isolation: isolated (any Actor)? = #isolation) async throws {
-        var since: ContinuousClock.Instant?
+        var since: MonotonicClock.Instant?
         while true {
             try cancellation.check()
-            let now = ContinuousClock.now
+            let now = MonotonicClock.now
             let front = desktop.frontPID()
             try watch.check(front, at: now)
             if front == target.pid, try desktop.appearsExpanded(target) {
@@ -125,12 +125,12 @@ struct StripExpansion {
     }
 
     /// The return completes after the request is cancelled.
-    private func focusReturned(_ original: FocusTarget, target: FocusTarget, until: ContinuousClock.Instant,
+    private func focusReturned(_ original: FocusTarget, target: FocusTarget, until: MonotonicClock.Instant,
                                cancellation: CancellationLatch, watch: inout ForegroundWatch,
                                isolation: isolated (any Actor)? = #isolation) async throws {
-        var since: ContinuousClock.Instant?
+        var since: MonotonicClock.Instant?
         while true {
-            let now = ContinuousClock.now
+            let now = MonotonicClock.now
             try watch.check(desktop.frontPID(), at: now)
             if try desktop.isDisplayed(original), try hasFocus(original) {
                 let start = since ?? now
@@ -149,21 +149,21 @@ struct StripExpansion {
     /// A foreground outside the two applications must persist for the grace interval before it counts as a user choice.
     private struct ForegroundWatch {
         let allowed: Set<Int32>
-        let grace: Duration
+        let grace: MonotonicDuration
         let window: UInt32
-        private var foreignSince: ContinuousClock.Instant?
+        private var foreignSince: MonotonicClock.Instant?
 
         var foreignFailure: NativeFailure {
             elsewhere("Another application took the foreground while window \(window) was shown; focus stays there.")
         }
 
-        init(allowed: Set<Int32>, grace: Duration, window: UInt32) {
+        init(allowed: Set<Int32>, grace: MonotonicDuration, window: UInt32) {
             self.allowed = allowed
             self.grace = grace
             self.window = window
         }
 
-        mutating func check(_ front: Int32?, at now: ContinuousClock.Instant) throws {
+        mutating func check(_ front: Int32?, at now: MonotonicClock.Instant) throws {
             guard let front, !allowed.contains(front) else {
                 foreignSince = nil
                 return

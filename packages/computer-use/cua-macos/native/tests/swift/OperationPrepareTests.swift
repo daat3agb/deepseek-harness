@@ -7,7 +7,7 @@ import Testing
 @MainActor @Test func prepareWaitReturnsWhenTheClientAnswers() async {
     let operationPrepare = OperationPrepare()
     var sent = 0
-    let started = ContinuousClock.now
+    let started = MonotonicClock.now
     let waiting = Task { @MainActor in
         await operationPrepare.wait(until: .now.advanced(by: .seconds(30))) { sent += 1 }
     }
@@ -16,14 +16,14 @@ import Testing
     operationPrepare.dispatch()
     await waiting.value
     #expect(sent == 1)
-    #expect(ContinuousClock.now - started < .seconds(10))
+    #expect(MonotonicClock.now - started < .seconds(10))
 }
 
 @MainActor @Test func prepareWaitEndsAtItsDeadlineWithoutAnAnswer() async {
     let operationPrepare = OperationPrepare()
-    let latest = ContinuousClock.now.advanced(by: .milliseconds(50))
+    let latest = MonotonicClock.now.advanced(by: .milliseconds(50))
     await operationPrepare.wait(until: latest) {}
-    #expect(ContinuousClock.now >= latest)
+    #expect(MonotonicClock.now >= latest)
     // An answer that arrives after the wait ended is ignored.
     operationPrepare.dispatch()
 }
@@ -31,14 +31,14 @@ import Testing
 @MainActor @Test func prepareWaitEndsWhenTheRequestIsCancelled() async {
     let operationPrepare = OperationPrepare()
     var sent = false
-    let started = ContinuousClock.now
+    let started = MonotonicClock.now
     let waiting = Task { @MainActor in
         await operationPrepare.wait(until: .now.advanced(by: .seconds(30))) { sent = true }
     }
     while !sent { await Task.yield() }
     waiting.cancel()
     await waiting.value
-    #expect(ContinuousClock.now - started < .seconds(10))
+    #expect(MonotonicClock.now - started < .seconds(10))
 }
 
 @Test(arguments: [
@@ -62,7 +62,7 @@ func prepareFrameNamesTheRequestWhetherItWaitsAndItsPointerInput(_ gesture: Poin
 }
 
 @Test func prepareWaitLastsAtMostTwoSecondsAndLeavesTimeForTheGesture() {
-    let now = ContinuousClock.now
+    let now = MonotonicClock.now
     #expect(OperationPrepare.waitDeadline(now.advanced(by: .seconds(60)), for: .move, from: now) == now.advanced(by: .seconds(2)))
     #expect(OperationPrepare.waitDeadline(now.advanced(by: .seconds(3)), for: .move, from: now) == now.advanced(by: .seconds(2)))
     let deadline = now.advanced(by: .milliseconds(2750))
@@ -81,15 +81,15 @@ func onlyAPositionInsideTheWindowIsPointerInput(_ x: Double, _ y: Double, _ insi
 /// What one run of an operation did, in order, and how long each prepare frame that waits could wait for its answer.
 @MainActor private final class Steps {
     var values: [String] = []
-    var waits: [Duration] = []
+    var waits: [MonotonicDuration] = []
 }
 
 /// Runs one operation whose request has `remaining` until its deadline. The first resolve returns "operation" and
 /// the one after a wait returns "current"; `during` runs while the request waits for the client's answer.
 @MainActor private func run(_ steps: Steps, sendsPrepare: Bool = true, target: PointerTarget? = nil,
-                            remaining: Duration = .seconds(5), resolve: () throws -> Void = {},
+                            remaining: MonotonicDuration = .seconds(5), resolve: () throws -> Void = {},
                             verify: () throws -> Void = {}, during: @escaping @MainActor () throws -> Void = {}) async throws -> String {
-    let now = ContinuousClock.now
+    let now = MonotonicClock.now
     let sendPrepare: OperationPrepare.Send = { @MainActor target, latest in
         steps.values.append("prepare" + (target.map { " \($0.windowID)" } ?? "") + (latest == nil ? "" : " waiting"))
         guard let latest else { return }

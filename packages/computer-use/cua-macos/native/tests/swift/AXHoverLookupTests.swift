@@ -7,8 +7,8 @@ import Testing
                   [.cannotComplete, .cannotComplete, .cannotComplete], [.cannotComplete, .apiDisabled],
                   [.noValue], [.illegalArgument], [.invalidUIElement]])
 func hoverHitTestReturnsTheFirstDefinitiveResult(_ responses: [AXError]) async throws {
-    var now = ContinuousClock.now
-    var reads: [Duration] = []
+    var now = MonotonicClock.now
+    var reads: [MonotonicDuration] = []
     var delays: [Int] = []
     let result = try await AXHover.hitTest(until: now + .seconds(1), now: { now }, pause: { delay in
         delays.append(delay)
@@ -19,13 +19,13 @@ func hoverHitTestReturnsTheFirstDefinitiveResult(_ responses: [AXError]) async t
     }
     #expect(result == responses.last)
     #expect(delays == Array([50, 100].prefix(responses.count - 1)))
-    #expect(reads == Array([Duration.milliseconds(1000), .milliseconds(950), .milliseconds(850)].prefix(responses.count)))
+    #expect(reads == Array([MonotonicDuration.milliseconds(1000), .milliseconds(950), .milliseconds(850)].prefix(responses.count)))
 }
 
 @Test func hoverHitTestCannotStartAnotherReadAfterItsDeadline() async throws {
     for oversleep in [false, true] {
-        var now = ContinuousClock.now
-        let budget = Duration.milliseconds(oversleep ? 80 : 50)
+        var now = MonotonicClock.now
+        let budget = MonotonicDuration.milliseconds(oversleep ? 80 : 50)
         var reads = 0
         var waits = 0
         let result = try await AXHover.hitTest(until: now + budget, now: { now }, pause: { _ in
@@ -43,7 +43,7 @@ func hoverHitTestReturnsTheFirstDefinitiveResult(_ responses: [AXError]) async t
 
 @Test func cancelledHoverWaitDoesNotRepeatTheRead() async {
     let latch = CancellationLatch()
-    let now = ContinuousClock.now
+    let now = MonotonicClock.now
     var reads = 0
     do {
         _ = try await AXHover.hitTest(until: now + .seconds(1), now: { now }, pause: { _ in

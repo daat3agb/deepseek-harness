@@ -1,4 +1,5 @@
 // Public ScreenCaptureKit capture with one completion and no blocking wait on the main actor.
+import Darwin
 import Foundation
 import ScreenCaptureKit
 import CoreGraphics
@@ -83,7 +84,67 @@ final class WindowCapture: @unchecked Sendable {
             completion.cancel()
         }
     }
+    private typealias LegacyWindowListCreateImage = @convention(c) (
+        CGRect, UInt32, CGWindowID, UInt32
+    ) -> Unmanaged<CGImage>?
+
+    private static let legacyCreateImage: LegacyWindowListCreateImage? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(sym, to: LegacyWindowListCreateImage.self)
+    }()
+
     private static func startSystemCapture(_ target: CaptureTarget, _ cancellation: CancellationLatch,
+        _ trace: ScreenshotTrace?, _ isCancelled: @escaping @Sendable () -> Bool,
+        _ finish: @escaping @Sendable (Result<CapturedPNG, NativeFailure>) -> Void) {
+        if #available(macOS 14.0, *) {
+            startModernCapture(target, cancellation, trace, isCancelled, finish)
+        } else {
+            startLegacyCapture(target, cancellation, trace, isCancelled, finish)
+        }
+    }
+
+    private static func startLegacyCapture(_ target: CaptureTarget, _ cancellation: CancellationLatch,
+        _ trace: ScreenshotTrace?, _ isCancelled: @escaping @Sendable () -> Bool,
+        _ finish: @escaping @Sendable (Result<CapturedPNG, NativeFailure>) -> Void) {
+        encoder.async {
+            if isCancelled() { finish(.failure(Self.cancelled())); return }
+            guard CGPreflightScreenCaptureAccess() else {
+                finish(.failure(NativeFailure(code: "PERMISSION_DENIED", message: "Screen Recording permission is required for window capture"))); return
+            }
+            do {
+                try cancellation.check()
+                try NativePlatform.verify(target.process)
+                let current = try NativePlatform.ownedWindow(target.process.pid, target.window.windowID)
+                let expected = target.window.bounds
+                guard current.bounds.x == expected.x, current.bounds.y == expected.y,
+                      current.bounds.width == expected.width, current.bounds.height == expected.height else {
+                    finish(.failure(NativeFailure(code: "WINDOW_CHANGED", message: "Capture surface does not match the selected window point geometry"))); return
+                }
+                guard let createImage = Self.legacyCreateImage else {
+                    finish(.failure(NativeFailure(code: "NATIVE_ERROR", message: "CGWindowListCreateImage is unavailable on this macOS version"))); return
+                }
+                trace?.mark("capture-image.begin")
+                // kCGWindowListOptionIncludingWindow (1 << 3 = 8); boundsIgnoreFraming (1 << 0) | bestResolution (1 << 3) = 9.
+                let unmanaged = createImage(.null, CGWindowListOption.optionIncludingWindow.rawValue, target.window.windowID, (1 << 0) | (1 << 3))
+                trace?.mark("capture-image.end")
+                if isCancelled() { finish(.failure(Self.cancelled())); return }
+                guard let image = unmanaged?.takeRetainedValue(), image.width > 0, image.height > 0 else {
+                    finish(.failure(Self.captureFailure(nil))); return
+                }
+                try cancellation.check()
+                trace?.mark("png-encode.begin")
+                let png = try autoreleasepool { try Self.encode(image) }
+                trace?.mark("png-encode.end")
+                if isCancelled() { finish(.failure(Self.cancelled())); return }
+                try cancellation.check()
+                finish(.success(png))
+            } catch let error as NativeFailure { finish(.failure(error)) }
+            catch { finish(.failure(Self.captureFailure(error))) }
+        }
+    }
+
+    @available(macOS 14.0, *)
+    private static func startModernCapture(_ target: CaptureTarget, _ cancellation: CancellationLatch,
         _ trace: ScreenshotTrace?, _ isCancelled: @escaping @Sendable () -> Bool,
         _ finish: @escaping @Sendable (Result<CapturedPNG, NativeFailure>) -> Void) {
         trace?.mark("shareable-content.begin")

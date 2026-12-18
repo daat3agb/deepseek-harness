@@ -2,7 +2,7 @@
 
 import { resolveMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
 import { packagingStep } from './packaging-step.mjs'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -182,6 +182,34 @@ async function main(): Promise<void> {
     if (target.platform === 'darwin' || target.platform === 'win32') {
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:cua-animator',
         async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
+    }
+    if (target.platform === 'darwin' && target.arch === 'x64' && process.env.DSH_MACOS12_REQUIRE_BUILTIN_PATH) {
+      const sourceAddon = resolve(process.env.DSH_MACOS12_REQUIRE_BUILTIN_PATH)
+      const destinationAddon = join(DSH_OUTPUT_ROOT, 'node_modules/node-addon-require-builtin-darwin-x64/prebuilt/darwin-x64-napi-v9.node')
+      if (!existsSync(sourceAddon)) throw new Error(`desktop runtime: DSH_MACOS12_REQUIRE_BUILTIN_PATH not found: ${sourceAddon}`)
+      if (!existsSync(destinationAddon)) throw new Error(`desktop runtime: expected require-builtin addon at ${destinationAddon}`)
+      copyFileSync(sourceAddon, destinationAddon)
+      console.log(`desktop runtime: installed macOS 12 compatible require-builtin addon -> ${destinationAddon}`)
+    }
+    if (process.platform === 'darwin' && target.platform === 'darwin' && target.arch === 'x64' && process.env.DSH_MACOS12_COMPAT === '1') {
+      const sherpaAddon = join(DSH_OUTPUT_ROOT, 'node_modules/sherpa-onnx-darwin-x64/sherpa-onnx.node')
+      if (existsSync(sherpaAddon)) {
+        const libs = execFileSync('/usr/bin/otool', ['-L', sherpaAddon], { encoding: 'utf8' })
+        const unexpected = libs.split('\n').slice(1).map(l => l.trim().split(' ')[0]).filter((dep): dep is string => Boolean(dep)).filter(dep => (
+          !dep.startsWith('/usr/lib/libSystem.')
+          && !dep.startsWith('/usr/lib/libc++.')
+          && !dep.startsWith('@rpath/libsherpa-onnx')
+          && !dep.startsWith('@rpath/libonnxruntime')
+        ))
+        if (unexpected.length === 0) {
+          const stamped = `${sherpaAddon}.macos12`
+          execFileSync('/usr/bin/vtool', ['-set-build-version', 'macos', '12.0', '15.0', '-replace', '-output', stamped, sherpaAddon], { stdio: 'inherit' })
+          copyFileSync(stamped, sherpaAddon)
+          rmSync(stamped, { force: true })
+          execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', sherpaAddon], { stdio: 'inherit' })
+          console.log('desktop runtime: updated sherpa-onnx.node Mach-O minos -> 12.0')
+        }
+      }
     }
     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)

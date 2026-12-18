@@ -10,13 +10,13 @@ import QuartzCore
     private(set) var installed: BorderGrid?
     /// The frame on screen. Holding it costs nothing: its drawables are in use until the next frame replaces them.
     private(set) var presented: BorderFrame?
-    private var appeared: ContinuousClock.Instant?
+    private var appeared: MonotonicClock.Instant?
     private var inFlight = false
     private var unavailable = false
-    private var nextPeriodic = ContinuousClock.now
-    private var trailing = ContinuousClock.now
+    private var nextPeriodic = MonotonicClock.now
+    private var trailing = MonotonicClock.now
     private var scheduled: Task<Void, Never>?
-    private var alarm: ContinuousClock.Instant?
+    private var alarm: MonotonicClock.Instant?
     /// While set, the border draws no frame: `layout` still stretches the frame on screen to a new grid. Clearing
     /// it draws what the grid or an unfinished entrance still needs, without replaying the entrance.
     var frozen = false {
@@ -124,7 +124,7 @@ import QuartzCore
             inFlight = true
             var seconds = BorderLighting.entrance
             if let appeared {
-                let elapsed = (ContinuousClock.now - appeared) / .seconds(1)
+                let elapsed = (MonotonicClock.now - appeared) / .seconds(1)
                 if elapsed < seconds { seconds = elapsed } else { self.appeared = nil }
             }
             let frame = appeared == nil ? grid : grid.banded(96)
@@ -137,7 +137,7 @@ import QuartzCore
             scheduled?.cancel()
             alarm = due
             scheduled = Task { [weak self] in
-                do { try await Task.sleep(until: due, clock: .continuous) } catch { return }
+                do { try await monotonicSleep(until: due) } catch { return }
                 self?.alarm = nil
                 self?.schedule()
             }

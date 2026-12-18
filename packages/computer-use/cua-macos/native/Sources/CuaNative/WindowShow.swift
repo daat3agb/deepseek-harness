@@ -63,7 +63,7 @@ extension AXWorker {
     /// the window to show is selected, and what restoring or expanding it needs is resolved. A hidden application
     /// exposes its windows only once it is unhidden, so for it the returned step selects after it unhides.
     func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
-                     deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
+                     deadline: MonotonicClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
                      shelf: StageManagerShelf?) async throws -> () async throws -> JSONValue {
         func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
             .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
@@ -154,7 +154,7 @@ private final class WindowRestoration {
     let cancellation: CancellationLatch
     let sessionState: @Sendable () -> Bool?
     let animation: Double
-    let deadline: ContinuousClock.Instant
+    let deadline: MonotonicClock.Instant
     private let shelf: StageManagerShelf?
     private let appScoped: Bool
     private var stageActionSent = false
@@ -164,7 +164,7 @@ private final class WindowRestoration {
 
     init(owner: ProcessIdentity, access: AXAccess, previousPID: Int32,
          previousWindow: UInt32?, cancellation: CancellationLatch, sessionState: @escaping @Sendable () -> Bool?,
-         animation: Double, deadline: ContinuousClock.Instant, shelf: StageManagerShelf?, appScoped: Bool) throws {
+         animation: Double, deadline: MonotonicClock.Instant, shelf: StageManagerShelf?, appScoped: Bool) throws {
         self.owner = owner
         self.shelf = shelf
         self.appScoped = appScoped
@@ -207,9 +207,9 @@ private final class WindowRestoration {
                 handoffPending = false
                 return
             }
-            let handoffBy = min(deadline, ContinuousClock.now + .seconds(max(animation * 4, 1.0)))
+            let handoffBy = min(deadline, MonotonicClock.now + .seconds(max(animation * 4, 1.0)))
             while NativePlatform.frontPID() == holder.pid {
-                guard ContinuousClock.now < handoffBy else { throw unavailable("The previous application did not regain focus.") }
+                guard MonotonicClock.now < handoffBy else { throw unavailable("The previous application did not regain focus.") }
                 try await cancellation.pause(milliseconds: 16)
             }
             if holder == helper { helper = nil }
@@ -228,17 +228,17 @@ private final class WindowRestoration {
         guard try access.focusedWindowID(original.pid) == originalID else { throw unavailable("The previous keyboard window did not regain focus.") }
     }
     func waitForDisplay(_ window: AXUIElement, id: UInt32, on worker: isolated AXWorker) async throws -> Bool {
-        let until = min(deadline, ContinuousClock.now + .seconds(animation))
+        let until = min(deadline, MonotonicClock.now + .seconds(animation))
         while try !visible(window, id: id) {
             try cancellation.check()
             try NativePlatform.requireUnlocked(sessionState())
-            if userSwitched() || ContinuousClock.now >= until { return false }
+            if userSwitched() || MonotonicClock.now >= until { return false }
             if let shelf, try shelf.piles(access).contains(where: { $0.ids.contains(id) }) {
                 _ = try await joinStage(id, exact: true, on: worker)
                 return try visible(window, id: id)
             }
             try await restoreFocus(on: worker)
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
         }
         return true
     }
@@ -278,13 +278,13 @@ private final class WindowRestoration {
         guard !userSwitched() else { throw unavailable("The active group changed before the window could be added.") }
         try await restoreFocus(on: worker)
         // The strip can report transformed bounds before publishing the pile's accessibility button.
-        let readyBy = min(deadline, ContinuousClock.now + .seconds(animation * 2))
+        let readyBy = min(deadline, MonotonicClock.now + .seconds(animation * 2))
         var pile: StageManagerShelf.Pile?
         repeat {
             if let already = try expanded() { return already }
             pile = try shelf.piles(access).first { $0.ids.contains(id) }
-            if pile != nil || userSwitched() || ContinuousClock.now >= readyBy { break }
-            try await Task.sleep(for: .milliseconds(16))
+            if pile != nil || userSwitched() || MonotonicClock.now >= readyBy { break }
+            try await monotonicSleep(for: .milliseconds(16))
         } while true
         guard !stageActionSent, let pile else {
             throw unavailable("Stage Manager has not exposed a selectable pile for the full-size window.")
@@ -293,14 +293,14 @@ private final class WindowRestoration {
         try shelf.join(pile, windowID: id, owner: owner, appScoped: !exact, foreground: (original.pid, originalFrontWindow), access: access)
         stageActionSent = true
         // Some apps accept the pile action but only leave the strip after receiving activation.
-        let transition = Duration.seconds(animation * 2)
-        let activateAfter = ContinuousClock.now + transition
-        var activationTime: ContinuousClock.Instant?
-        var expandedSince: ContinuousClock.Instant?
-        var interruptedSince: ContinuousClock.Instant?
+        let transition = MonotonicDuration.seconds(animation * 2)
+        let activateAfter = MonotonicClock.now + transition
+        var activationTime: MonotonicClock.Instant?
+        var expandedSince: MonotonicClock.Instant?
+        var interruptedSince: MonotonicClock.Instant?
         repeat {
             try checkTarget()
-            let now = ContinuousClock.now
+            let now = MonotonicClock.now
             let shown = try expanded()
             if userSwitched() {
                 interruptedSince = interruptedSince ?? now
@@ -326,7 +326,7 @@ private final class WindowRestoration {
             guard now < deadline - .seconds(animation) else {
                 throw unavailable("The window was not confirmed expanded in the original stage after Add Window to Stage.")
             }
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
         } while true
     }
 
@@ -361,10 +361,10 @@ private final class WindowRestoration {
             try checkTarget()
             if try await visibleAppWindow(on: worker, allowGrouping: true) != nil { return true }
             try await restoreFocus(on: worker)
-            guard !userSwitched(), ContinuousClock.now < until else {
+            guard !userSwitched(), MonotonicClock.now < until else {
                 throw unavailable("The app was asked to reopen once, but no visible window was observed.")
             }
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
         }
     }
 
@@ -373,9 +373,9 @@ private final class WindowRestoration {
         try checkTarget()
         try await withCleanup(on: worker) {
             try await ApplicationCatalog.unhideForShow(owner)
-            let until = min(deadline, ContinuousClock.now + .seconds(animation))
+            let until = min(deadline, MonotonicClock.now + .seconds(animation))
             let spaces = WindowSpaces()
-            while !windowIDs.contains(where: { spaces.isOrderedIn($0) == true }), ContinuousClock.now < until {
+            while !windowIDs.contains(where: { spaces.isOrderedIn($0) == true }), MonotonicClock.now < until {
                 try await cancellation.pause(milliseconds: 16)
             }
             try await restoreFocus(on: worker)
@@ -420,13 +420,13 @@ private final class WindowRestoration {
                 dispatched = stageActionSent
             }
             // AppKit may deliver a foreground change during the restoration animation, after the AX request returns.
-            let settleBy = min(deadline, ContinuousClock.now + .seconds(animation))
+            let settleBy = min(deadline, MonotonicClock.now + .seconds(animation))
             repeat {
                 try cancellation.check()
                 if userSwitched() { break }
                 try await restoreFocus(on: worker)
-                if ContinuousClock.now >= settleBy { break }
-                try await Task.sleep(for: .milliseconds(16))
+                if MonotonicClock.now >= settleBy { break }
+                try await monotonicSleep(for: .milliseconds(16))
             } while true
             switch selection {
             case .window(let id, let window):
@@ -465,10 +465,10 @@ private final class WindowRestoration {
         try checkTarget()
         guard try access.writable(window, "AXMinimized") == true else { throw elsewhere("Window \(id) does not support restoration.") }
         try access.setAttribute(window, "AXMinimized", .bool(false))
-        let until = min(deadline, ContinuousClock.now + .seconds(animation * 2))
-        while WindowSpaces().isOrderedIn(id) != true, ContinuousClock.now < until {
+        let until = min(deadline, MonotonicClock.now + .seconds(animation * 2))
+        while WindowSpaces().isOrderedIn(id) != true, MonotonicClock.now < until {
             try cancellation.check()
-            try await Task.sleep(for: .milliseconds(16))
+            try await monotonicSleep(for: .milliseconds(16))
         }
         // The restored window can become the app's main window; raising the original one first keeps the returned
         // activation on the current Space.
@@ -483,11 +483,11 @@ private final class WindowRestoration {
             helper = nil
             throw elsewhere("macOS refused to let the helper hold the foreground during restoration.")
         }
-        let until = min(deadline, ContinuousClock.now + .seconds(animation * 2))
+        let until = min(deadline, MonotonicClock.now + .seconds(animation * 2))
         while NativePlatform.frontPID() != identity.pid {
             try cancellation.check()
-            guard ContinuousClock.now < until else { throw elsewhere("The helper did not receive the foreground for restoration.") }
-            try await Task.sleep(for: .milliseconds(16))
+            guard MonotonicClock.now < until else { throw elsewhere("The helper did not receive the foreground for restoration.") }
+            try await monotonicSleep(for: .milliseconds(16))
         }
     }
 
@@ -495,9 +495,9 @@ private final class WindowRestoration {
     /// Within two animation durations, return any foreground it takes to the original app.
     private func releaseHelperForeground(on worker: isolated AXWorker) async {
         guard let helper else { return }
-        let until = ContinuousClock.now + .seconds(animation * 2)
+        let until = MonotonicClock.now + .seconds(animation * 2)
         var returned = false
-        while ContinuousClock.now < until {
+        while MonotonicClock.now < until {
             let front = NativePlatform.frontPID()
             if front == helper.pid {
                 if !returned { returned = (try? await ApplicationCatalog.returnFocus(to: original, from: helper)) == true }

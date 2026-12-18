@@ -18,8 +18,8 @@ private final class PasteDataProvider: NSObject, NSPasteboardItemDataProvider, @
         delivery = supplied ? .supplied : .failed
     }
     func close() { condition.withLock { delivery = .closed } }
-    @MainActor func wait(timeout: Duration, check: () throws -> Void) async throws {
-        let clock = ContinuousClock()
+    @MainActor func wait(timeout: MonotonicDuration, check: () throws -> Void) async throws {
+        let clock = MonotonicClock()
         let deadline = clock.now.advanced(by: timeout)
         while true {
             try check()
@@ -63,7 +63,7 @@ private final class PasteDataProvider: NSObject, NSPasteboardItemDataProvider, @
         return (type, data)
     }
 
-    func perform(text: String, format: String, maxBytes: Int, readTimeout: Duration, checkCancellation: () throws -> Void = {},
+    func perform(text: String, format: String, maxBytes: Int, readTimeout: MonotonicDuration, checkCancellation: () throws -> Void = {},
                  operation: (@escaping @MainActor @Sendable () throws -> Void) async throws -> Void) async throws {
         try checkCancellation()
         let (type, data) = try Self.content(text: text, format: format, maxBytes: maxBytes)

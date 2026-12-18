@@ -61,7 +61,7 @@ struct PastePlan: Sendable {
     let text: String
     let format: String
     let maxBytes: Int
-    let readTimeout: Duration
+    let readTimeout: MonotonicDuration
     let command: PasteCommand
 }
 struct ApplicationLaunch: Sendable {
@@ -263,7 +263,7 @@ actor AXWorker {
     /// Runs one operation. Every method takes the same steps: `resolve` makes its checks, a request that asked for it
     /// sends its `prepare` frame, and then the resolved step acts. The outcome is a result, or work that the caller
     /// continues.
-    func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
+    func execute(_ method: String, deadline: MonotonicClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
                  trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil,
                  pointerDown: (@MainActor @Sendable () -> Void)? = nil,
                  sendPrepare: OperationPrepare.Send? = nil) async throws -> DriverOutcome {
@@ -319,7 +319,7 @@ actor AXWorker {
 
     // Each case makes every check that can refuse the operation before it acts, and returns the step that acts. A read
     // resolves its target and reads in that step. A release is not refused here, so that it reaches its key.
-    private func resolve(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot,
+    private func resolve(_ method: String, deadline: MonotonicClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot,
                          installed: InstalledApplication?, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?,
                          pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
         if method == "getActionSchema" {
@@ -461,7 +461,7 @@ actor AXWorker {
             let text = try params.string("text")
             let format = try params.optionalString("format") ?? "text"
             let maxBytes = try params.integer("maxClipboardBytes", in: 1024...Int.max)
-            let readTimeout = Duration.milliseconds(try params.integer("pasteReadTimeoutMs", in: 1...2147483647))
+            let readTimeout = MonotonicDuration.milliseconds(try params.integer("pasteReadTimeoutMs", in: 1...2147483647))
             let maxElements = try params.integer("maxElements", in: NativeProtocol.elementRange)
             let maxDepth = try params.integer("maxDepth", in: NativeProtocol.depthRange)
             _ = try ClipboardPaste.content(text: text, format: format, maxBytes: maxBytes)
@@ -610,7 +610,7 @@ actor AXWorker {
     }
 
     // Each case makes every check that can fail before input is posted, and returns the step that posts it.
-    private func resolveInput(_ method: String, handle: String, identity: ProcessIdentity, deadline: ContinuousClock.Instant,
+    private func resolveInput(_ method: String, handle: String, identity: ProcessIdentity, deadline: MonotonicClock.Instant,
                               params: RequestParameters, catalog: ApplicationCatalogSnapshot,
                               pointerDown: (@MainActor @Sendable () -> Void)?) async throws -> ResolvedOperation {
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)

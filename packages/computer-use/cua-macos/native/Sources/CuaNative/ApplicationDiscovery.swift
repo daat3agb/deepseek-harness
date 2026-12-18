@@ -86,7 +86,7 @@ struct InstalledApplication: Sendable, Equatable {
             guard !running.isTerminated else {
                 throw NativeFailure(code: "APP_UNAVAILABLE", message: "Application exited during launch")
             }
-            try await Task.sleep(for: .milliseconds(25))
+            try await monotonicSleep(for: .milliseconds(25))
         }
         try cancellation.check()
         let pid = running.processIdentifier

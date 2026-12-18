@@ -74,10 +74,10 @@ struct GpuBorderTests {
     /// Waits until `condition` holds; the test fails when it does not hold `seconds` after the call.
     @MainActor static func eventually(within seconds: Int, sourceLocation: SourceLocation = #_sourceLocation,
                                       _ condition: @MainActor () async -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+        let deadline = MonotonicClock.now.advanced(by: .seconds(seconds))
         while !(await condition()) {
-            try #require(ContinuousClock.now < deadline, sourceLocation: sourceLocation)
-            try await Task.sleep(for: .milliseconds(2))
+            try #require(MonotonicClock.now < deadline, sourceLocation: sourceLocation)
+            try await monotonicSleep(for: .milliseconds(2))
         }
     }
 
@@ -151,7 +151,7 @@ struct GpuBorderTests {
         border.layout(BorderGrid(size: CGSize(width: 400, height: 200), scale: 1, radius: 8), animated: false)
         try await Self.eventually(within: 2) { await calls.value > 0 }
         border.layout(BorderGrid(size: CGSize(width: 420, height: 200), scale: 2, radius: 16), animated: false)
-        try await Task.sleep(for: .milliseconds(140))
+        try await monotonicSleep(for: .milliseconds(140))
         #expect(await calls.value == 1)
         #expect(border.installed == nil)
         #expect(border.presented == nil)
@@ -180,7 +180,7 @@ struct GpuBorderTests {
         #expect(zip(entrance, entrance.dropFirst()).allSatisfy { $0.seconds < $1.seconds })
         #expect(drawn.last?.grid == grid)
         #expect(drawn.last?.seconds == BorderLighting.entrance)
-        try await Task.sleep(for: .milliseconds(150))
+        try await monotonicSleep(for: .milliseconds(150))
         #expect(await frames.drawn.count == drawn.count)
     }
 
@@ -215,7 +215,7 @@ struct GpuBorderTests {
         border.frozen = true
         border.layout(wider, animated: true)
         #expect(border.layer.frame.width == 520)
-        try await Task.sleep(for: .milliseconds(150))
+        try await monotonicSleep(for: .milliseconds(150))
         #expect(await frames.drawn.count == settled)
         #expect(border.installed == grid)
         border.frozen = false
@@ -236,7 +236,7 @@ struct GpuBorderTests {
         let drawn = await frames.drawn
         #expect(drawn.first?.grid == grid.banded(96))
         #expect(drawn.last?.grid == grid && drawn.last?.seconds == BorderLighting.entrance)
-        try await Task.sleep(for: .milliseconds(150))
+        try await monotonicSleep(for: .milliseconds(150))
         #expect(await frames.drawn.count == drawn.count)
         border.layout(nil, animated: false)
     }

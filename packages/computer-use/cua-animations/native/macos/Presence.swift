@@ -11,15 +11,15 @@ struct Presence {
 
     /// Seconds a drawing takes to fade out after its last owner leaves.
     static let fade = 1.0
-    private var owners: [String: ContinuousClock.Instant] = [:]
+    private var owners: [String: MonotonicClock.Instant] = [:]
     private var shown = false
-    private var fadeEnd: ContinuousClock.Instant?
+    private var fadeEnd: MonotonicClock.Instant?
 
     /// The next visible change is the last owner expiring or the current fade ending.
-    var expiry: ContinuousClock.Instant? { owners.values.max() ?? fadeEnd }
+    var expiry: MonotonicClock.Instant? { owners.values.max() ?? fadeEnd }
 
     /// Keeps the drawing for `owner` until `deadline`. The next `phase` ends a fade in progress at full opacity.
-    mutating func hold(_ owner: String, until deadline: ContinuousClock.Instant) { owners[owner] = deadline }
+    mutating func hold(_ owner: String, until deadline: MonotonicClock.Instant) { owners[owner] = deadline }
 
     /// Ends the hold of `owner`.
     mutating func release(_ owner: String) { owners.removeValue(forKey: owner) }
@@ -27,7 +27,7 @@ struct Presence {
     /// Drops the owners whose deadline has passed and reports what to draw at `now`. A drawing whose last owner
     /// left since the previous call starts to fade when `fades`. When `fades` is false, as it is for a window that
     /// is off screen and under reduced motion, that drawing and a fade in progress are gone at once.
-    mutating func phase(at now: ContinuousClock.Instant, fades: Bool) -> Phase {
+    mutating func phase(at now: MonotonicClock.Instant, fades: Bool) -> Phase {
         owners = owners.filter { $0.value > now }
         guard owners.isEmpty else {
             shown = true

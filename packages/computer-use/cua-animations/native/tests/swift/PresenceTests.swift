@@ -4,8 +4,8 @@ import Testing
 @testable import CuaAnimator
 
 // PresenceChecks.cs in the Windows animator asserts the same sequences.
-private let start = ContinuousClock.now
-private func at(_ seconds: Double) -> ContinuousClock.Instant { start.advanced(by: .seconds(seconds)) }
+private let start = MonotonicClock.now
+private func at(_ seconds: Double) -> MonotonicClock.Instant { start.advanced(by: .seconds(seconds)) }
 
 @Test func drawingFadesAfterItsLastOwnerLeavesAndIsGoneWhenTheFadeEnds() {
     var presence = Presence()

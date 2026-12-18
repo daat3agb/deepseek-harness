@@ -14,7 +14,7 @@ import Dispatch
     private var owner: UUID?
     private var waiting: [Waiting] = []
 
-    func perform(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant? = nil,
+    func perform(cancellation: CancellationLatch, queueDeadline: MonotonicClock.Instant? = nil,
                  operation: @MainActor () async throws -> JSONValue) async throws -> JSONValue {
         let id = try await enter(cancellation: cancellation, queueDeadline: queueDeadline)
         defer { leave(id) }
@@ -24,7 +24,7 @@ import Dispatch
     /// Takes the slot, after every request that holds it or waits for it. Throws `NATIVE_CANCELLED` for a cancelled
     /// request and `DESKTOP_QUEUE_TIMEOUT` once `queueDeadline` passes; a request that throws holds nothing. Returns
     /// the identity to pass to `leave`.
-    func enter(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant? = nil) async throws -> UUID {
+    func enter(cancellation: CancellationLatch, queueDeadline: MonotonicClock.Instant? = nil) async throws -> UUID {
         let id = UUID()
         let queued = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
@@ -33,12 +33,12 @@ import Dispatch
                 } else if owner == nil {
                     owner = id
                     continuation.resume(returning: false)
-                } else if let queueDeadline, ContinuousClock.now >= queueDeadline {
+                } else if let queueDeadline, MonotonicClock.now >= queueDeadline {
                     continuation.resume(throwing: Self.queueTimeout)
                 } else {
                     let expiry = queueDeadline.map { deadline in
                         Task { [weak self] in
-                            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+                            do { try await MonotonicClock().sleep(until: deadline) } catch { return }
                             self?.reject(id, Self.queueTimeout)
                         }
                     }
@@ -53,7 +53,7 @@ import Dispatch
         do {
             try cancellation.check()
             // A late wake can win the race against the expiry task. Refuse before any desktop effect.
-            if queued, let queueDeadline, ContinuousClock.now > queueDeadline { throw Self.queueTimeout }
+            if queued, let queueDeadline, MonotonicClock.now > queueDeadline { throw Self.queueTimeout }
         } catch {
             leave(id)
             throw error
@@ -93,7 +93,7 @@ import Dispatch
     init(_ scheduler: RequestScheduler) { self.scheduler = scheduler }
 
     /// Takes the slot as `RequestScheduler.enter` does. The request must not hold it.
-    func enter(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant?) async throws {
+    func enter(cancellation: CancellationLatch, queueDeadline: MonotonicClock.Instant?) async throws {
         precondition(id == nil)
         id = try await scheduler.enter(cancellation: cancellation, queueDeadline: queueDeadline)
     }

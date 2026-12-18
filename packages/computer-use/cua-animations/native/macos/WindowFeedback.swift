@@ -29,7 +29,7 @@ import QuartzCore
         var activePointers = Set<String>()
         /// When the latest pointer action dispatched its input, whether it pressed, and the seconds from dispatch
         /// until its release starts (a click's hold or a drag's slide).
-        var holdEnd = ContinuousClock.now
+        var holdEnd = MonotonicClock.now
         var pressed = false
         var releaseDelay = 0.0
         var lastSize: CGSize?
@@ -58,10 +58,10 @@ import QuartzCore
         }
     }
     private var entries: [UInt32: Entry] = [:]
-    private var expiry: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
+    private var expiry: (deadline: MonotonicClock.Instant, task: Task<Void, Never>)?
     private var dragMonitor: Any?
-    private var followLink: CADisplayLink?
-    private var followUntil = ContinuousClock.now
+    private var followStop: (() -> Void)?
+    private var followUntil = MonotonicClock.now
     private var pending = false
     private var reducedMotion = false
     private let server = FeedbackWindowServer()
@@ -130,16 +130,22 @@ import QuartzCore
     // Interactive resize can deliver move notifications in batches. Sample only during a geometry burst.
     private func follow(_ view: NSView) {
         followUntil = .now.advanced(by: .milliseconds(100))
-        guard followLink == nil else { return }
-        let link = view.displayLink(target: self, selector: #selector(followFrame))
-        link.add(to: .main, forMode: .common)
-        followLink = link
+        guard followStop == nil else { return }
+        if #available(macOS 14.0, *) {
+            let link = view.displayLink(target: self, selector: #selector(followFrame))
+            link.add(to: .main, forMode: .common)
+            followStop = { link.invalidate() }
+        } else {
+            let timer = Timer(timeInterval: 1.0 / 60.0, target: self, selector: #selector(followFrame), userInfo: nil, repeats: true)
+            RunLoop.main.add(timer, forMode: .common)
+            followStop = { timer.invalidate() }
+        }
     }
 
     @objc private func followFrame() {
-        if ContinuousClock.now >= followUntil {
-            followLink?.invalidate()
-            followLink = nil
+        if MonotonicClock.now >= followUntil {
+            followStop?()
+            followStop = nil
         } else {
             invalidate()
         }
@@ -185,7 +191,7 @@ import QuartzCore
     }
 
     func refresh() {
-        let now = ContinuousClock.now
+        let now = MonotonicClock.now
         // A locked session shows no window.
         let rows =
             sessionLocked()
@@ -256,7 +262,7 @@ import QuartzCore
         expiry?.task.cancel()
         expiry = next.map { deadline in
             let task = Task { [weak self] in
-                do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                do { try await monotonicSleep(until: deadline) } catch { return }
                 guard !Task.isCancelled else { return }
                 self?.expiry = nil
                 self?.refresh()
@@ -290,8 +296,8 @@ import QuartzCore
         server.observe([])
         expiry?.task.cancel()
         expiry = nil
-        followLink?.invalidate()
-        followLink = nil
+        followStop?()
+        followStop = nil
         if let dragMonitor {
             NSEvent.removeMonitor(dragMonitor)
             self.dragMonitor = nil
@@ -314,7 +320,7 @@ import QuartzCore
 
     func point(
         _ window: UInt32, at pt: CGPoint, gesture: PointerGesture, owner: String, sequence: Int,
-        deadline: ContinuousClock.Instant
+        deadline: MonotonicClock.Instant
     ) async throws {
         guard let e = entry(window) else { return }
         if e.pointerOwner != owner { e.cue = nil }
@@ -361,10 +367,10 @@ import QuartzCore
             e.releaseDelay = 0
             return
         }
-        var next = ContinuousClock.now
+        var next = MonotonicClock.now
         func wait(_ seconds: Double) async throws {
             next = next.advanced(by: .seconds(seconds))
-            try await Task.sleep(until: min(next, deadline), clock: .continuous)
+            try await monotonicSleep(until: min(next, deadline))
             try Task.checkCancellation()
             guard e.pointerOwner == owner else { throw CancellationError() }
         }
@@ -435,7 +441,12 @@ private typealias FeedbackNotify =
 private func feedbackNotification(
     _ kind: UInt32, _ data: UnsafeRawPointer?, _ length: Int, _ context: UnsafeMutableRawPointer?
 ) {
-    let window = length >= 4 ? data?.loadUnaligned(as: UInt32.self) ?? 0 : 0
+    var window: UInt32 = 0
+    if length >= MemoryLayout<UInt32>.size, let data {
+        withUnsafeMutableBytes(of: &window) {
+            $0.copyMemory(from: UnsafeRawBufferPointer(start: data, count: MemoryLayout<UInt32>.size))
+        }
+    }
     Task { @MainActor in WindowFeedback.shared.changed(window: kind == 1401 ? 0 : window, destroyed: kind == 804) }
 }
 

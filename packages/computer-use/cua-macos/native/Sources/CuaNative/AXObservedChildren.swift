@@ -5,7 +5,7 @@ import ApplicationServices
 struct AXChildRecoveryBudget: Sendable {
     let limit: Int
     var requests: Int
-    var time: Duration
+    var time: MonotonicDuration
 
     init(maxElements: Int, timeout: Float) {
         limit = maxElements

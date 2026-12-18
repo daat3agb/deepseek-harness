@@ -365,7 +365,7 @@ enum PointerGesture: Sendable {
         aura.opacity = 0.54
         ripple(at: point, size: nil)
         reset = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            do { try await monotonicSleep(for: .milliseconds(200)) } catch { return }
             guard let self, !Task.isCancelled else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -377,7 +377,7 @@ enum PointerGesture: Sendable {
             }
             CATransaction.commit()
             if end != nil {
-                do { try await Task.sleep(for: .milliseconds(260)) } catch { return }
+                do { try await monotonicSleep(for: .milliseconds(260)) } catch { return }
                 guard !Task.isCancelled else { return }
                 self.effects.sublayers = nil
             }
