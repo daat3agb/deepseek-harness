@@ -32,14 +32,25 @@ jobs:
         with:
           node-version: '22.24.0'
 
+      - name: Select Xcode 26 (Swift 6.2+) on macos-15-intel
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            echo "Selecting $XCODE_APP"
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::No Xcode_26*.app found; keeping default Xcode"
+          fi
+          xcodebuild -version
+          swift --version
+
       - name: Install pnpm 11.28.5 via npm (darwin-x64 compatible)
         run: |
           npm install -g pnpm@11.28.5
           node -v
           pnpm -v
           uname -m
-          xcodebuild -version
-          swift --version
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile

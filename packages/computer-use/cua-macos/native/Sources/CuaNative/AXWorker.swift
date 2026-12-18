@@ -247,8 +247,7 @@ actor AXWorker {
 
     /// What an operation resolved before it acts: where it acts in its window, the window whose bounds place the
     /// events it posts when that differs from the window of its position, and the step that acts.
-    /// Created and consumed exclusively on `AXWorker`'s serial executor inside `execute`.
-    private struct ResolvedOperation: @unchecked Sendable {
+    private struct ResolvedOperation {
         var pointer: PointerSource = .none
         var route: WindowRoute?
         let perform: () async throws -> DriverOutcome
