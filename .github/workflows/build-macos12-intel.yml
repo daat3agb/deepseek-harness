@@ -85,10 +85,8 @@ jobs:
 
       - name: Rebuild node-addon-require-builtin-darwin-x64 for macOS 11+ & Electron 43.x
         run: |
-          ELECTRON_BIN="apps/desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
           pnpm exec tsx scripts/macos12/rebuild-require-builtin.ts \
-            --out "${RUNNER_TEMP}/darwin-x64-napi-v9.node" \
-            --electron "$ELECTRON_BIN"
+            --out "${RUNNER_TEMP}/darwin-x64-napi-v9.node"
           # Also patch workspace node_modules so local CLI smoke tests use the macOS 12 addon.
           find node_modules -path "*node-addon-require-builtin-darwin-x64/prebuilt/darwin-x64-napi-v9.node" \
             -exec cp "${RUNNER_TEMP}/darwin-x64-napi-v9.node" {} \;
