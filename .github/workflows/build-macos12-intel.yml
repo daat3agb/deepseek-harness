@@ -57,17 +57,30 @@ jobs:
 
       - name: Test Swift Computer Use helpers targeting macOS 12
         run: |
-          echo "==> Running CuaNative Swift tests (macOS 12 target)..."
-          swift test --package-path packages/computer-use/cua-macos/native
-          echo "==> Running CuaAnimator Swift tests (macOS 12 target)..."
-          swift test --package-path packages/computer-use/cua-animations/native --no-parallel
+          python3 -u - <<'PY'
+          import subprocess, sys
+          suites = [
+              ("CuaNative Swift tests", [sys.executable, "packages/computer-use/cua-macos/native/tests/test_swift.py", "--no-parallel"]),
+              ("CuaAnimator Swift tests", [sys.executable, "packages/computer-use/cua-macos/native/tests/test_swift.py", "--package-path", "packages/computer-use/cua-animations/native", "--no-parallel"]),
+              ("build_app.py unit tests", [sys.executable, "packages/computer-use/cua-macos/native/tests/test_build_app.py"]),
+          ]
+          for label, cmd in suites:
+              print(f"==> Running {label}...", flush=True)
+              try:
+                  subprocess.run(cmd, check=True, timeout=300)
+              except subprocess.TimeoutExpired:
+                  print(f"::error::{label} timed out after 300s", flush=True)
+                  sys.exit(124)
+          PY
 
       - name: Build macOS 12 compatible Computer Use helper app (dsh-cua-native + dsh-app-cast-helper)
         run: |
-          xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
+          HELPER_EXE=$(xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
             --arch x86_64 \
             --variant release \
-            --identity -
+            --identity - | tail -n 1)
+          echo "Built Computer Use helper: $HELPER_EXE"
+          python3 packages/computer-use/cua-macos/native/tests/protocol_e2e.py --helper "$HELPER_EXE"
 
       - name: Rebuild node-addon-require-builtin-darwin-x64 for macOS 11+ & Electron 43.x
         run: |

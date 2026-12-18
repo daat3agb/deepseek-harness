@@ -165,6 +165,10 @@ func monotonicSleep(for duration: MonotonicDuration) async throws {
 }
 
 func monotonicSleep(until deadline: MonotonicClock.Instant) async throws {
-    let remaining = deadline - MonotonicClock.now
-    try await monotonicSleep(for: remaining)
+    while true {
+        try Task.checkCancellation()
+        let remaining = deadline - MonotonicClock.now
+        if remaining.nanoseconds <= 0 { return }
+        try await Task.sleep(nanoseconds: UInt64(remaining.nanoseconds))
+    }
 }
