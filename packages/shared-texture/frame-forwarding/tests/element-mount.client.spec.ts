@@ -798,3 +798,63 @@ it('keeps an idle channel available for its first producer and ignores a cancell
   expect(lease.release).toHaveBeenCalledOnce()
   expect(f.failure).not.toHaveBeenCalled()
 })
+
+it('uses the main-thread canvas presenter on Electron < 44 to avoid VideoFrameCompositor teardown', () => {
+  const f = fixture()
+  const drawImage = vi.fn()
+  const clearRect = vi.fn()
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage, clearRect,
+  } as unknown as CanvasRenderingContext2D)
+  const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/150.0.0.0 Electron/43.10.1 Safari/537.36',
+  )
+  const submitted = vi.fn()
+  const presenter = createMediaPresenter(f.element, f.failure, submitted)
+  displays.add(presenter)
+  try {
+    expect(f.element.querySelector('canvas')).not.toBeNull()
+    expect(f.element.querySelector('video')).toBeNull()
+    const canvas = f.element.querySelector('canvas')!
+    const clone = vi.fn()
+    const image = {
+      displayWidth: 640, displayHeight: 400, codedWidth: 640, codedHeight: 400, clone, close: vi.fn(),
+    } as unknown as VideoFrame
+    presenter.setContent({
+      view: { x: 0, y: 20, scale: 1 },
+      windows: [{ generation: 2, x: 0, y: 0, width: 100, height: 160 }],
+    })
+    const base = f.frame().lease.metadata
+    presenter.present({ image, metadata: { ...base, generation: 2 } })
+    expect(clone).not.toHaveBeenCalled()
+    expect(canvas.width).toBe(640)
+    expect(canvas.height).toBe(400)
+    expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 640, 400)
+    expect(canvas.style.height).toBe('160px')
+    expect(canvas.style.transform).toBe('translate(0px, -20px)')
+    expect(canvas.style.objectFit).toBe('contain')
+    expect(submitted).toHaveBeenCalledWith(2)
+    presenter.present({ image, metadata: { ...base, generation: 2, revision: base.revision + 1 } })
+    expect(clearRect).toHaveBeenCalledWith(0, 0, 640, 400)
+    presenter.dispose()
+    expect(f.element.querySelector('canvas')).toBeNull()
+  } finally {
+    ua.mockRestore()
+    getContext.mockRestore()
+  }
+})
+
+it('keeps the video presenter on Electron 44+', () => {
+  const f = fixture()
+  const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/152.0.0.0 Electron/44.11.5 Safari/537.36',
+  )
+  try {
+    const presenter = createMediaPresenter(f.element, f.failure, vi.fn())
+    displays.add(presenter)
+    expect(f.element.querySelector('video')).not.toBeNull()
+    expect(f.element.querySelector('canvas')).toBeNull()
+  } finally {
+    ua.mockRestore()
+  }
+})

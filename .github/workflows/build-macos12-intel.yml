@@ -103,8 +103,9 @@ jobs:
           APP_PATH="apps/desktop/.desktop-build/targets/mac-x64/unsigned-artifacts/mac/DeepSeek Harness.app"
           python3 scripts/macos12/audit-macos12-bundle.py "$APP_PATH" --max-macos 12.7.6
 
-      - name: Smoke-test CLI (dsh) on Node.js 22 LTS
+      - name: Smoke-test CLI (dsh) & Electron 43 frame presenter on Node.js 22 LTS
         run: |
+          pnpm exec vitest run packages/shared-texture/frame-forwarding/tests/element-mount.client.spec.ts
           pnpm dsh --version
           pnpm dsh web --help
 
@@ -149,6 +150,7 @@ jobs:
           - **Electron 43.10.1** (Chromium 150 + embedded Node 24.24.0; Electron 44 dropped macOS 12)
           - **Node.js 22.24.0 LTS** bundled in `primary-runtime` & supported for local CLI/Web (`MACOSX_DEPLOYMENT_TARGET=11.0`)
           - **Computer Use native helpers (`cua-macos`, `app-cast`, `cua-animations`)** ported to macOS 12.3+ (monotonic clock polyfill, `CGWindowListCreateImage` screenshot fallback on macOS 12/13, RunLoop timer fallback for `CADisplayLink`)
+          - **Computer Use live preview (`frame-forwarding`)**: uses a main-thread `<canvas>` 2D presenter on Electron `< 44` to avoid Electron 43's `VideoFrameCompositor` off-thread `ImportedSharedTexture` crash (fixed upstream in Electron 44 PR #53968)
           - **`node-addon-require-builtin-darwin-x64`** rebuilt with `-mmacosx-version-min=11.0` and Electron 43.x fingerprint support
           - Verified with automated Mach-O `minos <= 12.7.6` and `Info.plist` `LSMinimumSystemVersion <= 12.7.6` bundle audit
 
@@ -161,6 +163,8 @@ jobs:
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$TAG"
             gh release upload "$TAG" "$OUT_DIR"/* --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
           else

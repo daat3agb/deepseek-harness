@@ -102,7 +102,10 @@ export function createSharedTextureClientExport(ipc: SharedTextureRendererIpc): 
       if (released) return
       released = true
       frame?.close()
-      texture.release(() => { ipc.send(DESKTOP_IPC.sharedTextureReleased, id) })
+      texture.release(() => {
+        void texture
+        ipc.send(DESKTOP_IPC.sharedTextureReleased, id)
+      })
     }
     try {
       frame = texture.getVideoFrame()

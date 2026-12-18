@@ -16,6 +16,7 @@
    - `WindowCapture.swift` 在 macOS 12/13 上自动回退到原生 `CGWindowListCreateImage`（macOS 14+ 保持 `SCScreenshotManager`）。
    - `app-cast` 的 `SCStreamConfiguration` 与 `pointPixelScale` 加上 `#available` 保护，macOS 12.3+ 使用 CoreGraphics 显示器缩放比 + `ScreenCaptureKit` 12.3 API。
    - `cua-animations` 在 macOS 12/13 上将 macOS 14 新增的 `CADisplayLink` 回退为 60Hz `RunLoop` `Timer`，并移除 macOS 13+ `loadUnaligned`。
+   - `frame-forwarding`（Computer Use 实时窗口预览）在 Electron `< 44` 上改用主线程 `<canvas>` 2D 绘制，绕过 Electron 43.10.1 中 `ImportedSharedTexture` 在 `VideoFrameCompositor` 线程析构导致的渲染进程崩溃（上游于 Electron 44 PR #53968 修复）。
 4. **原生 N-API 插件 macOS 12 重编与校验**（[`scripts/macos12/rebuild-require-builtin.ts`](scripts/macos12/rebuild-require-builtin.ts)、[`scripts/macos12/audit-macos12-bundle.py`](scripts/macos12/audit-macos12-bundle.py)）：
    - 官方 npm 包 `node-addon-require-builtin-darwin-x64@0.1.10` 的预编译 `.node` 带有 `minos=15.0.0` 且未登记 Electron `43.10.1` 指纹；本分支用 `-mmacosx-version-min=11.0` 重编并加入 Electron `43.x` 指纹支持。
    - 打包阶段对 `DeepSeek Harness.app` 内的每一个 `Info.plist` 和 Mach-O 二进制执行自动化审计，确保全部满足 `x86_64` 且 `minos <= 12.7.6`。
