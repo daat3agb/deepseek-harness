@@ -17,7 +17,7 @@ import Testing
     let sendPrepare: OperationPrepare.Send = { @MainActor _, _ in frames.count += 1 }
     var failure: NativeFailure?
     do {
-        try await OperationPrepare.execute(sendPrepare: sendPrepare, deadline: .now + .seconds(5), resolve: resolve,
+        try await OperationPrepare.execute(sendPrepare: sendPrepare, deadline: .now + .seconds(5), resolve: { try resolve() },
                                            target: { _ in nil }, verify: { _ in }, perform: { _ in })
         Issue.record("The operation was not refused")
     } catch let error as NativeFailure {

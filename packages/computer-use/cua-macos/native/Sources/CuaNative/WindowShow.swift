@@ -58,13 +58,21 @@ enum OtherSpaceWindow: Equatable {
     }
 }
 
+/// One-shot holder for the show step's `WindowRestoration`, created only when a window must be restored.
+private final class RestorationBox {
+    var value: WindowRestoration?
+}
+
 extension AXWorker {
     /// Makes the checks that can refuse a show before anything acts, and returns the step that shows the window:
     /// the window to show is selected, and what restoring or expanding it needs is resolved. A hidden application
     /// exposes its windows only once it is unhidden, so for it the returned step selects after it unhides.
-    func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
+    func resolveShow(_ requested: UInt32?, owner: ProcessIdentity, access rawAccess: AXAccess, cancellation: CancellationLatch,
                      deadline: MonotonicClock.Instant, sessionState: @escaping @Sendable () -> Bool?,
                      shelf: StageManagerShelf?) async throws -> () async throws -> JSONValue {
+        // The returned step is only ever invoked back on this actor through OperationPrepare.execute(isolation:)
+        // on AXWorker's single serial executor; state confinement explicitly for Swift 6.2 region checking.
+        nonisolated(unsafe) let access = rawAccess
         func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
             .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
                      "foregroundChanged": changed])
@@ -76,14 +84,14 @@ extension AXWorker {
                                                 afterPID: final.pid, afterWindow: final.windowID)
         }
         let animation = await ApplicationCatalog.animationDuration
-        var activeRestoration: WindowRestoration?
+        nonisolated(unsafe) let restorationBox = RestorationBox()
         func restoration() throws -> WindowRestoration {
-            if let activeRestoration { return activeRestoration }
+            if let active = restorationBox.value { return active }
             guard let pid = initial.pid else { throw unavailable("Cannot identify the application to return focus to.") }
             let created = try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
                 cancellation: cancellation, sessionState: sessionState, animation: animation, deadline: deadline,
                 shelf: shelf, appScoped: requested == nil)
-            activeRestoration = created
+            restorationBox.value = created
             return created
         }
         /// What the selected window needs before it is shown; resolving it changes nothing on the desktop.

@@ -132,12 +132,13 @@ actor AXWorker {
     private func resolveHover(_ element: AXUIElement?, windowID: UInt32, handle: String) throws -> () async throws -> DriverOutcome {
         let hover = hovers[handle] ?? AXHover()
         hovers[handle] = hover
-        guard let change = try hover.resolve(to: element, in: windowID, access: ax()) else {
+        let access = ax()
+        guard let change = try hover.resolve(to: element, in: windowID, access: access) else {
             throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
                 windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
         }
         return {
-            try hover.apply(change, access: self.ax())
+            try hover.apply(change, access: access)
             return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
         }
     }
@@ -495,13 +496,14 @@ actor AXWorker {
             if method == "typeText" {
                 let text = try params.string("text")
                 let input = try keyboard.resolveText(text, to: recipient.pid)
+                let focus = keyFocus
                 return ResolvedOperation {
                     let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
                     var activity = TextWindowActivity()
                     try keyboard.post(input) { last in
                         guard let keyboardActivity else { return }
                         activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
-                                      resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
+                                      resolve: { Self.keyboardTarget(focus, recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
                     }
                     return .result(Self.actionResult)
                 }
@@ -668,7 +670,8 @@ actor AXWorker {
                 }
                 elementWindow = enclosing.element
                 guard let bounds = try ax().bounds(selected), bounds.width > 0, bounds.height > 0 else { throw NativeFailure(code: "NATIVE_ERROR", message: "Element has no pointer bounds") }
-                window = try WindowGeometry.resolve(owner: identity, windowID: enclosing.id) { try ax().bounds(enclosing.element) }
+                let geometryAccess = ax()
+                window = try WindowGeometry.resolve(owner: identity, windowID: enclosing.id) { try geometryAccess.bounds(enclosing.element) }
                 point = WindowPoint(x: bounds.x + bounds.width / 2 - window.bounds.x, y: bounds.y + bounds.height / 2 - window.bounds.y)
             } else {
                 let id = try params.windowID()
@@ -742,7 +745,11 @@ actor AXWorker {
     }
 
     private func keyboardTarget(_ process: ProcessIdentity) -> ActivityTarget? {
-        guard let id = try? keyFocus.focusedWindowID(process.pid),
+        Self.keyboardTarget(keyFocus, process)
+    }
+
+    private nonisolated static func keyboardTarget(_ focus: AXAccess, _ process: ProcessIdentity) -> ActivityTarget? {
+        guard let id = try? focus.focusedWindowID(process.pid),
               ExternalInputMonitor.windowOwner(id) == process.pid else { return nil }
         return ActivityTarget(process: process, windowID: id)
     }
