@@ -134,6 +134,14 @@ struct MonotonicClock: Sendable {
         static func - (lhs: Instant, rhs: Instant) -> MonotonicDuration {
             rhs.duration(to: lhs)
         }
+
+        static func += (lhs: inout Instant, rhs: MonotonicDuration) {
+            lhs = lhs.advanced(by: rhs)
+        }
+
+        static func -= (lhs: inout Instant, rhs: MonotonicDuration) {
+            lhs = lhs - rhs
+        }
     }
 
     static var now: Instant { Instant.now }
