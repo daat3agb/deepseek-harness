@@ -10,12 +10,18 @@ on:
         description: 'Publish artifacts as a GitHub pre-release'
         type: boolean
         default: true
+      publish_run_id:
+        description: 'Optional existing CI run ID whose verified macOS 12 artifacts to publish without rebuilding'
+        type: string
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build-macos12-x64:
+    if: ${{ inputs.publish_run_id == '' }}
     name: Build & Verify DeepSeek Harness (macOS 12 Intel x64)
     runs-on: macos-15-intel
     timeout-minutes: 120
@@ -142,7 +148,8 @@ jobs:
           TAG="v${{ steps.collect.outputs.version }}-macos12-intel"
           TITLE="DeepSeek Harness v${{ steps.collect.outputs.version }} (macOS 12 Monterey Intel x64)"
           OUT_DIR="${{ steps.collect.outputs.out_dir }}"
-          NOTES=$(cat <<'EOF'
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat <<'EOF' > "$NOTES_FILE"
           ## DeepSeek Harness — macOS 12 Monterey (Intel x86_64) Compatible Build
 
           Adapted from upstream `deepseek-ai/deepseek-harness` for Intel Macs running **macOS Monterey 12.7.6**:
@@ -161,16 +168,68 @@ jobs:
           ```
           See `MACOS12_COMPAT.md` in the repository for full Desktop and CLI/Web instructions.
           EOF
-          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             git tag -f "$TAG" "$GITHUB_SHA"
             git push -f origin "refs/tags/$TAG"
             gh release upload "$TAG" "$OUT_DIR"/* --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --prerelease
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" --prerelease
           else
             gh release create "$TAG" "$OUT_DIR"/* \
               --title "$TITLE" \
-              --notes "$NOTES" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
+
+  publish-existing-artifacts:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_run_id != '' }}
+    name: Publish Verified macOS 12 Artifacts to Pre-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Download verified artifacts and publish Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.publish_run_id }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}-macos12-intel"
+          TITLE="DeepSeek Harness v${VERSION} (macOS 12 Monterey Intel x64)"
+          OUT_DIR="${RUNNER_TEMP}/macos12-release"
+          mkdir -p "$OUT_DIR"
+          gh run download "$RUN_ID" -n "deepseek-harness-macos12-intel-${VERSION}" -D "$OUT_DIR"
+          ls -lh "$OUT_DIR"
+          (cd "$OUT_DIR" && sha256sum -c SHA256SUMS.txt)
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat <<'EOF' > "$NOTES_FILE"
+          ## DeepSeek Harness — macOS 12 Monterey (Intel x86_64) Compatible Build
+
+          Adapted from upstream `deepseek-ai/deepseek-harness` for Intel Macs running **macOS Monterey 12.7.6**:
+
+          - **Electron 43.10.1** (Chromium 150 + embedded Node 24.24.0; Electron 44 dropped macOS 12)
+          - **Node.js 22.24.0 LTS** bundled in `primary-runtime` & supported for local CLI/Web (`MACOSX_DEPLOYMENT_TARGET=11.0`)
+          - **Computer Use native helpers (`cua-macos`, `app-cast`, `cua-animations`)** ported to macOS 12.3+ (monotonic clock polyfill, `CGWindowListCreateImage` screenshot fallback on macOS 12/13, RunLoop timer fallback for `CADisplayLink`)
+          - **Computer Use live preview (`frame-forwarding`)**: uses a main-thread `<canvas>` 2D presenter on Electron `< 44` to avoid Electron 43's `VideoFrameCompositor` off-thread `ImportedSharedTexture` crash (fixed upstream in Electron 44 PR #53968)
+          - **`node-addon-require-builtin-darwin-x64`** rebuilt with `-mmacosx-version-min=11.0` and Electron 43.x fingerprint support
+          - Verified with automated Mach-O `minos <= 12.7.6` and `Info.plist` `LSMinimumSystemVersion <= 12.7.6` bundle audit
+
+          ### First-Launch Note (Unsigned / Ad-hoc Signed Build)
+          Because this community build is ad-hoc signed without a paid Apple Developer ID notarization certificate, run the following command in Terminal once after dragging `DeepSeek Harness.app` into `/Applications`:
+          ```sh
+          xattr -cr "/Applications/DeepSeek Harness.app"
+          ```
+          See `MACOS12_COMPAT.md` in the repository for full Desktop and CLI/Web instructions.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$OUT_DIR"/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file "$NOTES_FILE" --prerelease
+          else
+            gh release create "$TAG" "$OUT_DIR"/* \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
               --prerelease \
               --target "$GITHUB_SHA"
           fi
